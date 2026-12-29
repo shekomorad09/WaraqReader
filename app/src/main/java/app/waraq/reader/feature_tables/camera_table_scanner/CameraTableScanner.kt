@@ -198,7 +198,7 @@ private fun CameraPreview(imageCapture: ImageCapture) {
         providerFuture.addListener({
             val provider = providerFuture.get()
             val preview = Preview.Builder().build().also {
-                it.surfaceProvider = previewView.surfaceProvider
+                it.setSurfaceProvider(previewView.surfaceProvider)
             }
             runCatching {
                 provider.unbindAll()
