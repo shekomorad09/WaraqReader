@@ -165,8 +165,9 @@ class TextAndLegacyParsersTest {
 
     @Test
     fun rtfUnicodeAndHexEscapesDecode() {
+        // RTF files are ASCII: Arabic arrives as \uN escapes or \'xx hex bytes.
         // \u1605 = م, \'c7 in windows-1256 = ا
-        val rtf = "{\\rtf1\\ansi \\u1605?رحبا \\'c7\\'e1\\'da\\'c7\\'e1\\'e3\\par سطر ثان}"
+        val rtf = "{\\rtf1\\ansi \\u1605?\\u1585?\\u1581?\\u1576?\\u1575? \\'c7\\'e1\\'da\\'c7\\'e1\\'e3\\par}"
         val content = DocumentParsers.parse(
             "note.rtf", DocKind.RTF, rtf.toByteArray(StandardCharsets.ISO_8859_1)
         )
