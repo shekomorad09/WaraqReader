@@ -1,0 +1,68 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Record Arabic RTL Roborazzi previews
+        run: ./gradlew recordRoborazziDebug --stacktrace
+
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Report APK size and SHA-256
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          echo "APK: $APK"
+          stat -c 'APK size bytes: %s' "$APK"
+          sha256sum "$APK"
+          ls -la app/build/outputs/roborazzi/ || true
+          find app/build -path '*test-results*' -name '*.xml' -print
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: waraq-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Arabic RTL previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: waraq-roborazzi-ar
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: error
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: waraq-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+          if-no-files-found: ignore

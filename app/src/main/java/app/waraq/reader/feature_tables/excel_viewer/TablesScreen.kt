@@ -1,0 +1,263 @@
+package app.waraq.reader.feature_tables.excel_viewer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.waraq.reader.R
+import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
+import app.waraq.reader.core.file_router.RecentFile
+import app.waraq.reader.feature_library.EmptyShelf
+import app.waraq.reader.feature_library.RecentRow
+
+enum class TableExportFormat { TEXT, MARKDOWN, CSV }
+
+@Composable
+fun TablesScreen(
+    sheetRecents: List<RecentFile>,
+    scannedTable: List<List<String>>,
+    onOpenFile: () -> Unit,
+    onOpenRecent: (RecentFile) -> Unit,
+    onScanTable: () -> Unit,
+    onCopyTable: (TableExportFormat) -> Unit,
+    onShareTable: () -> Unit,
+    modifier: Modifier = Modifier,
+    forceCoachBubble: Boolean = false
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item { Spacer(Modifier.height(18.dp)) }
+            item {
+                Text(
+                    text = stringResource(R.string.tab_tables),
+                    style = MaterialTheme.typography.headlineMedium
+                )
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = stringResource(R.string.scan_table),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.scan_table_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = onScanTable,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_camera),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.scan_table))
+                        }
+                    }
+                }
+            }
+            if (scannedTable.isNotEmpty()) {
+                item {
+                    TableResultCard(
+                        title = stringResource(R.string.table_result),
+                        rows = scannedTable,
+                        onCopyTable = onCopyTable,
+                        onShareTable = onShareTable
+                    )
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.recent_files),
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    OutlinedButton(onClick = onOpenFile, shape = RoundedCornerShape(16.dp)) {
+                        Text(stringResource(R.string.open_file))
+                    }
+                }
+            }
+            if (sheetRecents.isEmpty()) {
+                item {
+                    EmptyShelf(
+                        title = stringResource(R.string.tab_tables),
+                        body = stringResource(R.string.tables_empty)
+                    )
+                }
+            } else {
+                items(sheetRecents, key = { it.uri }) { recent ->
+                    RecentRow(recent = recent, onClick = { onOpenRecent(recent) })
+                }
+            }
+            item { Spacer(Modifier.height(110.dp)) }
+        }
+        TimedCoachBubble(
+            hintId = "tables_camera_scanner",
+            text = stringResource(R.string.coach_tables),
+            visible = true,
+            forceShowForPreview = forceCoachBubble,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 104.dp)
+        )
+    }
+}
+
+@Composable
+fun TableResultCard(
+    title: String,
+    rows: List<List<String>>,
+    onCopyTable: (TableExportFormat) -> Unit,
+    onShareTable: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = stringResource(
+                    R.string.sheet_rows,
+                    rows.size,
+                    rows.maxOfOrNull { it.size } ?: 0
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            TableGrid(rows = rows)
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = { onCopyTable(TableExportFormat.TEXT) }) {
+                    Text(stringResource(R.string.copy_text_table))
+                }
+                OutlinedButton(onClick = { onCopyTable(TableExportFormat.MARKDOWN) }) {
+                    Text(stringResource(R.string.copy_markdown))
+                }
+                OutlinedButton(onClick = { onCopyTable(TableExportFormat.CSV) }) {
+                    Text(stringResource(R.string.copy_csv))
+                }
+                Button(onClick = onShareTable) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_share),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.share_table))
+                }
+            }
+        }
+    }
+}
+
+/** Spreadsheet grid; columns keep their data order left-to-right. */
+@Composable
+fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
+    if (rows.isEmpty()) return
+    val width = rows.maxOf { it.size }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+        ) {
+            rows.forEachIndexed { rowIndex, row ->
+                Row(
+                    modifier = Modifier.background(
+                        when {
+                            rowIndex == 0 -> MaterialTheme.colorScheme.primaryContainer
+                            rowIndex % 2 == 0 -> MaterialTheme.colorScheme.surface
+                            else -> MaterialTheme.colorScheme.background
+                        }
+                    )
+                ) {
+                    for (column in 0 until width) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(min = 104.dp, max = 190.dp)
+                                .border(0.5.dp, MaterialTheme.colorScheme.outline)
+                                .padding(horizontal = 10.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = row.getOrElse(column) { "" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (rowIndex == 0) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

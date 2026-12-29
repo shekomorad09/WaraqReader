@@ -1,0 +1,256 @@
+package app.waraq.reader.feature_library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.waraq.reader.R
+import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
+import app.waraq.reader.core.file_router.DocKind
+import app.waraq.reader.core.file_router.RecentFile
+
+@Composable
+fun LibraryScreen(
+    recents: List<RecentFile>,
+    onOpenFile: () -> Unit,
+    onOpenRecent: (RecentFile) -> Unit,
+    modifier: Modifier = Modifier,
+    forceCoachBubble: Boolean = false
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item { Spacer(Modifier.height(18.dp)) }
+            item {
+                Column {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = stringResource(R.string.app_tagline),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            text = stringResource(R.string.open_file_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = onOpenFile,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_folder),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.open_file))
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    text = stringResource(R.string.recent_files),
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            }
+            if (recents.isEmpty()) {
+                item {
+                    EmptyShelf(
+                        title = stringResource(R.string.recent_empty_title),
+                        body = stringResource(R.string.recent_empty_body)
+                    )
+                }
+            } else {
+                items(recents, key = { it.uri }) { recent ->
+                    RecentRow(recent = recent, onClick = { onOpenRecent(recent) })
+                }
+            }
+            item { Spacer(Modifier.height(110.dp)) }
+        }
+        TimedCoachBubble(
+            hintId = "library_open_from_files",
+            text = stringResource(R.string.coach_library),
+            visible = true,
+            forceShowForPreview = forceCoachBubble,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 104.dp)
+        )
+    }
+}
+
+@Composable
+fun CollectionScreen(
+    title: String,
+    emptyBody: String,
+    recents: List<RecentFile>,
+    onOpenFile: () -> Unit,
+    onOpenRecent: (RecentFile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(Modifier.height(18.dp)) }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(text = title, style = MaterialTheme.typography.headlineMedium)
+                Button(onClick = onOpenFile, shape = RoundedCornerShape(16.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_folder),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.open_file))
+                }
+            }
+        }
+        if (recents.isEmpty()) {
+            item { EmptyShelf(title = title, body = emptyBody) }
+        } else {
+            items(recents, key = { it.uri }) { recent ->
+                RecentRow(recent = recent, onClick = { onOpenRecent(recent) })
+            }
+        }
+        item { Spacer(Modifier.height(110.dp)) }
+    }
+}
+
+@Composable
+fun EmptyShelf(title: String, body: String) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(22.dp)) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun RecentRow(recent: RecentFile, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (recent.kind.isBook) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconForKind(recent.kind)),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = recent.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(recent.kind.labelRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+fun iconForKind(kind: DocKind): Int = when {
+    kind.isSheet -> R.drawable.ic_tables
+    kind.isBook -> R.drawable.ic_books
+    kind == DocKind.HTML -> R.drawable.ic_documents
+    else -> R.drawable.ic_documents
+}
+
+@Composable
+fun SectionDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+}
