@@ -128,7 +128,13 @@ object RtfParser {
                                     }
                                 }
                             }
-                            i = if (k < source.length && source[k] == ' ') k + 1 else k
+                            i = when {
+                                // \uN is followed by one fallback character (usually '?')
+                                word == "u" && k < source.length &&
+                                    source[k] !in "\\{}" -> k + 1
+                                k < source.length && source[k] == ' ' -> k + 1
+                                else -> k
+                            }
                         }
                         else -> {
                             if (skipGroupDepth < 0 && next in "\\{}") out.append(next)
