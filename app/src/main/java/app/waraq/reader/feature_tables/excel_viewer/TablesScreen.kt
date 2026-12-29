@@ -4,7 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -157,7 +159,7 @@ fun TablesScreen(
         TimedCoachBubble(
             hintId = "tables_camera_scanner",
             text = stringResource(R.string.coach_tables),
-            visible = true,
+            visible = scannedTable.isEmpty(),
             forceShowForPreview = forceCoachBubble,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -166,6 +168,7 @@ fun TablesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TableResultCard(
     title: String,
@@ -193,9 +196,9 @@ fun TableResultCard(
             Spacer(Modifier.height(12.dp))
             TableGrid(rows = rows)
             Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(onClick = { onCopyTable(TableExportFormat.TEXT) }) {
                     Text(stringResource(R.string.copy_text_table))
@@ -226,9 +229,10 @@ fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
     val width = rows.maxOf { it.size }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val cellWidth = maxOf(104.dp, maxWidth / width)
         Column(
-            modifier = modifier
-                .fillMaxWidth()
+            modifier = Modifier
                 .horizontalScroll(rememberScrollState())
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
         ) {
@@ -245,7 +249,7 @@ fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
                     for (column in 0 until width) {
                         Box(
                             modifier = Modifier
-                                .widthIn(min = 104.dp, max = 190.dp)
+                                .width(cellWidth)
                                 .border(0.5.dp, MaterialTheme.colorScheme.outline)
                                 .padding(horizontal = 10.dp, vertical = 9.dp)
                         ) {
@@ -259,5 +263,6 @@ fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
                 }
             }
         }
+      }
     }
 }
