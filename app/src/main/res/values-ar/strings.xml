@@ -149,7 +149,7 @@
     <string name="copy_row">نسخ الصف</string>
     <string name="cell_preview_title">خلية</string>
     <string name="export_filtered">المصفّاة فقط</string>
-    <string name="table_stats">المجموع %1$s · المتوسط %2$s · العدد %3$d</string>
+    <string name="table_stats">المجموع\u00A0%1$s · المتوسط\u00A0%2$s · العدد\u00A0%3$d</string>
     <string name="table_sort_hint">اضغط عنوان عمود للفرز، واضغط خلية لمعاينتها.</string>
     <string name="pin_first_column">تثبيت العمود الأول</string>
     <string name="unpin_first_column">فك التثبيت</string>
@@ -181,9 +181,11 @@
     <string name="pace_average">نحو %1$d ثانية للصفحة</string>
     <string name="pace_remaining">نحو %1$d دقيقة متبقية في هذا الكتاب</string>
     <string name="pace_none">اقرأ بضع صفحات ليظهر إيقاعك</string>
-    <string name="table_stats_full">الأدنى %1$s · الأعلى %2$s · المجموع %3$s · المتوسط %4$s · العدد %5$d</string>
+    <string name="table_stats_full">الأدنى\u00A0%1$s · الأعلى\u00A0%2$s · المجموع\u00A0%3$s · المتوسط\u00A0%4$s · العدد\u00A0%5$d</string>
     <string name="pdf_autocrop_desc">قصّ الحواف الفارغة حتى يملأ النص مساحة أكبر من الشاشة</string>
     <string name="loupe_factor">قوة العدسة المكبّرة</string>
     <string name="table_stats_filtered">مفلتر: %1$d من %2$d صفوف</string>
     <string name="export_csv_file">حفظ ملف CSV</string>
+    <string name="collab_title">تم البناء بالتعاون بين</string>
+    <string name="collab_notice">ورق — مشروع مفتوح المصدر (MIT). الأسماء والشعارات التجارية مملوكة لأصحابها.</string>
 </resources>

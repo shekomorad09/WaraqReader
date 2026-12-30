@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collaboration badge: stylised G in Waraq Editorial colours (v4.3).
+     Original simple geometry, no copied logo artwork. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- G ring, open on the right -->
+    <path
+        android:fillColor="#0D8A6F"
+        android:pathData="M12,3a9,9 0 1,0 9,9h-9v-3.4h5.6A5.7,5.7 0 1,1 12,6.3c1.6,0 3,0.7 4,1.8l2.4,-2.4A9,9 0 0,0 12,3z"/>
+    <!-- gold crossbar accent -->
+    <path
+        android:fillColor="#D4A843"
+        android:pathData="M12,8.6h9V12h-9z"/>
+</vector>

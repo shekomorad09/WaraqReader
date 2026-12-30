@@ -206,11 +206,17 @@ object PdfGestureArbitration {
     fun edgeHandoffDelta(
         overscrollX: Float,
         pageIndex: Int,
-        pageCount: Int
-    ): Int = when {
-        overscrollX > EDGE_HANDOFF_PX && pageIndex > 0 -> -1
-        overscrollX < -EDGE_HANDOFF_PX && pageIndex < pageCount - 1 -> 1
-        else -> 0
+        pageCount: Int,
+        isRtl: Boolean = false
+    ): Int {
+        // HorizontalPager mirrors scrolling in RTL, so the physical drag
+        // direction means the opposite page there (v4.3 device fix).
+        val normalized = if (isRtl) -overscrollX else overscrollX
+        return when {
+            normalized > EDGE_HANDOFF_PX && pageIndex > 0 -> -1
+            normalized < -EDGE_HANDOFF_PX && pageIndex < pageCount - 1 -> 1
+            else -> 0
+        }
     }
 
     /**

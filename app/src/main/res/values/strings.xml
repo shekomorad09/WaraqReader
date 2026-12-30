@@ -186,4 +186,6 @@
     <string name="loupe_factor">Magnifier strength</string>
     <string name="table_stats_filtered">Filtered: %1$d of %2$d rows</string>
     <string name="export_csv_file">Save CSV file</string>
+    <string name="collab_title">Built in collaboration between</string>
+    <string name="collab_notice">Waraq — Open-source (MIT). Trademarks and logos belong to their respective owners.</string>
 </resources>

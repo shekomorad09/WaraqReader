@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collaboration badge: Muse spark in Waraq Editorial colours (v4.3).
+     Original simple geometry, no copied logo artwork. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- eight-point spark -->
+    <path
+        android:fillColor="#D4A843"
+        android:pathData="M12,2l1.8,6.2L20,6l-4.4,4.4L21,12l-5.4,1.6L20,18l-6.2,-2.2L12,22l-1.8,-6.2L4,18l4.4,-4.4L3,12l5.4,-1.6L4,6l6.2,2.2z"/>
+    <path
+        android:fillColor="#1E2829"
+        android:pathData="M12,9.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6z"/>
+</vector>

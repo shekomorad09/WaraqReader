@@ -70,6 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
@@ -82,11 +84,13 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
@@ -271,7 +275,18 @@ fun PdfReaderScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+                        // Soft scrim so dense page text never fights the
+                        // top bar at high zoom (v4.3); immersive stays clean
+                        // because this whole bar is hidden there.
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surface
+                                    .copy(alpha = 0.92f),
+                                MaterialTheme.colorScheme.surface
+                                    .copy(alpha = 0.85f),
+                                Color.Transparent
+                            )
+                        )
                     )
                     .statusBarsPadding()
             ) {
@@ -898,6 +913,7 @@ private fun PdfPage(
     previewLoupeYFraction: Float = 0.30f,
     loupeFactor: Float = PdfLoupe.LOUPE_SCALE
 ) {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Fast first paint at low resolution, then the full render replaces it.
     val bitmapState = produceState<Bitmap?>(initialValue = previewBitmap, session, pageIndex) {
         if (previewBitmap != null) {
@@ -1065,7 +1081,7 @@ private fun PdfPage(
                         }
                     } else {
                         Modifier
-                            .pointerInput(pageIndex, baseWidth, baseHeight) {
+                            .pointerInput(pageIndex, baseWidth, baseHeight, isRtl) {
                                 // Unified gesture handler (v4 root fix):
                                 // at scale <= 1.02 single-finger drags are
                                 // NOT consumed, so HorizontalPager flips
@@ -1151,7 +1167,8 @@ private fun PdfPage(
                                                     .edgeHandoffDelta(
                                                         overscrollX,
                                                         pageIndex,
-                                                        pageCount
+                                                        pageCount,
+                                                        isRtl = isRtl
                                                     )
                                             if (delta != 0 && !handedOff) {
                                                 handedOff = true
@@ -1450,8 +1467,15 @@ private fun FilmstripScrubber(
                                     .getOrNull()
                             }
                             // Never assign a thumbnail for a page that
-                            // already scrolled away (v4.2).
-                            if (isActive) value = rendered
+                            // already scrolled away (v4.2); recycle the
+                            // orphaned render instead (v4.3). The
+                            // previewBitmap early return above keeps the
+                            // caller-owned bitmap untouched.
+                            if (isActive) {
+                                value = rendered
+                            } else {
+                                rendered?.recycle()
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         }
@@ -1481,8 +1505,11 @@ private fun FilmstripScrubber(
                             contentAlignment = Alignment.Center
                         ) {
                             if (thumb != null && !thumb.isRecycled) {
+                                val imageBitmap = remember(thumb) {
+                                    thumb.asImageBitmap()
+                                }
                                 Image(
-                                    bitmap = thumb.asImageBitmap(),
+                                    bitmap = imageBitmap,
                                     contentDescription = stringResource(
                                         R.string.page_of, page + 1, pageCount
                                     ),

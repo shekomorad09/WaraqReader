@@ -735,4 +735,34 @@ class ScreenshotTest {
             }
         }
     }
+
+    @Test
+    fun settingsCollabAr() {
+        capture("settings_collab_ar") {
+            SettingsScreen(
+                language = "ar",
+                appearance = "system",
+                onLanguageChange = {},
+                onAppearanceChange = {},
+                onBack = {}
+            )
+        }
+    }
+
+    @Test
+    fun pdfTopbarScrim2xAr() {
+        capture("pdf_topbar_scrim_2x_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 2f
+            )
+        }
+    }
 }
