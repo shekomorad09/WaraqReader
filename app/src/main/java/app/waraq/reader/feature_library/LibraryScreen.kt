@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,13 +41,38 @@ import app.waraq.reader.core.file_router.DocKind
 import app.waraq.reader.core.file_router.RecentFile
 
 @Composable
+enum class LibraryFilter(val labelRes: Int) {
+    ALL(R.string.filter_all),
+    PDF(R.string.filter_pdf),
+    DOCUMENTS(R.string.filter_documents),
+    TABLES(R.string.filter_tables),
+    PRESENTATIONS(R.string.filter_presentations),
+    BOOKS(R.string.filter_books)
+}
+
+fun LibraryFilter.matches(recent: RecentFile): Boolean = when (this) {
+    LibraryFilter.ALL -> true
+    LibraryFilter.PDF -> recent.kind == DocKind.PDF
+    LibraryFilter.DOCUMENTS -> recent.kind.isDocument && recent.kind != DocKind.PDF
+    LibraryFilter.TABLES -> recent.kind.isSheet
+    LibraryFilter.PRESENTATIONS -> recent.kind.isPresentation
+    LibraryFilter.BOOKS -> recent.kind.isBook
+}
+
+@Composable
 fun LibraryScreen(
     recents: List<RecentFile>,
     onOpenFile: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
     modifier: Modifier = Modifier,
-    forceCoachBubble: Boolean = false
+    forceCoachBubble: Boolean = false,
+    onOpenSettings: () -> Unit = {}
 ) {
+    var filter by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(LibraryFilter.ALL)
+    }
+    val visibleRecents = recents.filter { filter.matches(it) }
+    val continueFile = recents.firstOrNull { it.lastPage > 0 && it.totalPages > 1 }
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -54,7 +82,11 @@ fun LibraryScreen(
         ) {
             item { Spacer(Modifier.height(18.dp)) }
             item {
-                Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.displaySmall,
@@ -65,6 +97,58 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_settings),
+                        contentDescription = stringResource(R.string.settings)
+                    )
+                }
+                }
+            }
+            if (continueFile != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenRecent(continueFile) }
+                    ) {
+                        Column(Modifier.padding(20.dp)) {
+                            Text(
+                                text = stringResource(R.string.continue_reading),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = continueFile.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.continue_at_page,
+                                    continueFile.lastPage + 1,
+                                    continueFile.totalPages
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(LibraryFilter.entries) { item ->
+                        FilterChip(
+                            selected = filter == item,
+                            onClick = { filter = item },
+                            label = { Text(stringResource(item.labelRes)) }
+                        )
+                    }
                 }
             }
             item {
@@ -104,7 +188,7 @@ fun LibraryScreen(
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
-            if (recents.isEmpty()) {
+            if (visibleRecents.isEmpty()) {
                 item {
                     EmptyShelf(
                         title = stringResource(R.string.recent_empty_title),
@@ -112,7 +196,7 @@ fun LibraryScreen(
                     )
                 }
             } else {
-                items(recents, key = { it.uri }) { recent ->
+                items(visibleRecents, key = { it.uri }) { recent ->
                     RecentRow(recent = recent, onClick = { onOpenRecent(recent) })
                 }
             }
@@ -245,8 +329,8 @@ fun RecentRow(recent: RecentFile, onClick: () -> Unit) {
 
 fun iconForKind(kind: DocKind): Int = when {
     kind.isSheet -> R.drawable.ic_tables
+    kind.isPresentation -> R.drawable.ic_presentations
     kind.isBook -> R.drawable.ic_books
-    kind == DocKind.HTML -> R.drawable.ic_documents
     else -> R.drawable.ic_documents
 }
 

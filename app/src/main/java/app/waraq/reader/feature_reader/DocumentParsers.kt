@@ -1,271 +1,243 @@
 package app.waraq.reader.feature_reader
 
+import app.waraq.reader.core.document.DocumentIR
+import app.waraq.reader.core.document.IrBlock
+import app.waraq.reader.core.document.IrMetadata
+import app.waraq.reader.core.document.isRtlText
 import app.waraq.reader.core.encoding.EncodingDetector
+import app.waraq.reader.core.file_router.ContainerKind
+import app.waraq.reader.core.file_router.Detection
+import app.waraq.reader.core.file_router.DiagnosticReason
 import app.waraq.reader.core.file_router.DocKind
+import app.waraq.reader.core.file_router.FileDiagnostic
+import app.waraq.reader.core.file_router.MagicBytesDetector
 import app.waraq.reader.feature_reader.epub.EpubParser
+import app.waraq.reader.feature_reader.legacy.Ole2LegacyParser
 import app.waraq.reader.feature_reader.office_xml.OfficeXmlParsers
 import app.waraq.reader.feature_tables.CsvParser
-import java.nio.charset.Charset
+
+/** Thrown with a full diagnostic instead of a blind "could not be read". */
+class DocumentParseException(val diagnostic: FileDiagnostic) :
+    Exception("parse failed: ${diagnostic.reason} ${diagnostic.detectedKind}")
 
 /**
- * Single entry point that turns raw file bytes into [ReaderContent].
- * PDF is rendered separately by the PdfRenderer screen; everything else
- * is parsed here with platform-only, lightweight code.
+ * Single entry point that turns raw file bytes into [ReaderContent] via
+ * [DocumentIR]. The real type comes from [MagicBytesDetector] (first 16
+ * bytes), never from the file name alone — a file named "163803" with no
+ * extension opens as whatever it truly is. Failures throw
+ * [DocumentParseException] carrying an Arabic diagnostic card's data.
  */
 object DocumentParsers {
 
-    fun parse(title: String, kind: DocKind, bytes: ByteArray): ReaderContent = when (kind) {
-        DocKind.DOCX -> ReaderContent(
-            title = title, kind = kind,
-            text = OfficeXmlParsers.parseDocx(bytes)
-        )
-        DocKind.PPTX -> ReaderContent(
-            title = title, kind = kind,
-            chapters = OfficeXmlParsers.parsePptx(bytes)
-                .mapIndexed { index, slide -> Chapter(title = "${index + 1}", text = slide) },
-            text = OfficeXmlParsers.parsePptx(bytes).joinToString("\n\n")
-        )
-        DocKind.XLSX -> ReaderContent(
-            title = title, kind = kind,
-            table = OfficeXmlParsers.parseXlsx(bytes)
-        )
-        DocKind.CSV -> {
-            val decoded = EncodingDetector.decode(bytes)
-            ReaderContent(
-                title = title, kind = kind,
-                table = CsvParser.parse(decoded.text),
-                charsetName = decoded.charsetName
-            )
-        }
-        DocKind.EPUB -> {
-            val book = EpubParser.parse(bytes)
-            ReaderContent(
-                title = book.title ?: title, kind = kind,
-                chapters = book.chapters,
-                text = book.chapters.joinToString("\n\n") { it.text }
-            )
-        }
-        DocKind.TEXT, DocKind.MARKDOWN -> {
-            val decoded = EncodingDetector.decode(bytes)
-            ReaderContent(
-                title = title, kind = kind,
-                text = decoded.text,
-                charsetName = decoded.charsetName
-            )
-        }
-        DocKind.RTF -> ReaderContent(
-            title = title, kind = kind,
-            text = RtfParser.extractText(bytes)
-        )
-        DocKind.HTML -> {
-            val decoded = EncodingDetector.decode(bytes)
-            ReaderContent(
-                title = title, kind = kind,
-                text = HtmlText.extract(decoded.text),
-                html = decoded.text,
-                charsetName = decoded.charsetName
-            )
-        }
-        DocKind.LEGACY_DOC, DocKind.LEGACY_XLS, DocKind.LEGACY_PPT -> ReaderContent(
-            title = title, kind = kind,
-            text = LegacyOfficeExtractor.extractReadableText(bytes),
-            legacyOffice = true
-        )
-        DocKind.PDF, DocKind.UNKNOWN -> ReaderContent(title = title, kind = kind)
-    }
-}
+    fun parse(title: String, kind: DocKind, bytes: ByteArray): ReaderContent =
+        parseDetected(title, MagicBytesDetector.detect(bytes, title), bytes)
 
-/** Minimal RTF text extraction: control words out, \'xx and \uN decoded. */
-object RtfParser {
-    fun extractText(bytes: ByteArray): String {
-        val source = String(bytes, Charsets.ISO_8859_1)
-        val out = StringBuilder()
-        val windows1256 = runCatching { Charset.forName("windows-1256") }.getOrNull()
-        var i = 0
-        var skipGroupDepth = -1
-        var depth = 0
-        while (i < source.length) {
-            val ch = source[i]
-            when {
-                ch == '{' -> { depth++; i++ }
-                ch == '}' -> {
-                    if (skipGroupDepth == depth) skipGroupDepth = -1
-                    depth--; i++
+    fun parseDetected(title: String, detection: Detection, bytes: ByteArray): ReaderContent {
+        if (bytes.isEmpty()) {
+            throw DocumentParseException(
+                diagnostic(title, detection, bytes, DiagnosticReason.EMPTY)
+            )
+        }
+        if (MagicBytesDetector.isEncryptedPackage(bytes)) {
+            throw DocumentParseException(
+                diagnostic(title, detection, bytes, DiagnosticReason.PROTECTED)
+            )
+        }
+        val content = when (detection.kind) {
+            DocKind.DOCX -> {
+                val blocks = OfficeXmlParsers.parseDocxBlocks(bytes)
+                irContent(title, detection.kind, blocks.ifEmpty {
+                    paragraphs(OfficeXmlParsers.parseDocx(bytes))
+                })
+            }
+            DocKind.PPTX -> {
+                val slides = OfficeXmlParsers.parsePptxSlides(bytes).map {
+                    IrBlock.SlideBlock(it.title, it.bullets, it.notes)
                 }
-                ch == '\\' && i + 1 < source.length -> {
-                    val next = source[i + 1]
-                    when {
-                        next == '\'' && i + 3 < source.length -> {
-                            val hex = source.substring(i + 2, i + 4).toIntOrNull(16)
-                            if (hex != null && skipGroupDepth < 0) {
-                                val byte = hex.toByte()
-                                out.append(
-                                    if (windows1256 != null) String(byteArrayOf(byte), windows1256)
-                                    else byte.toInt().toChar()
-                                )
-                            }
-                            i += 4
-                        }
-                        next.isLetter() -> {
-                            var j = i + 1
-                            while (j < source.length && source[j].isLetter()) j++
-                            val word = source.substring(i + 1, j)
-                            var k = j
-                            if (k < source.length && (source[k] == '-' || source[k].isDigit())) {
-                                k++
-                                while (k < source.length && source[k].isDigit()) k++
-                            }
-                            val arg = source.substring(j, k).toIntOrNull()
-                            if (word in setOf("fonttbl", "colortbl", "stylesheet", "info", "pict")) {
-                                skipGroupDepth = depth
-                            }
-                            if (skipGroupDepth < 0) {
-                                when (word) {
-                                    "par", "line" -> out.append('\n')
-                                    "tab" -> out.append('\t')
-                                    "u" -> arg?.let {
-                                        out.append((if (it < 0) it + 65536 else it).toChar())
-                                    }
-                                }
-                            }
-                            i = when {
-                                // \uN is followed by one fallback character (usually '?')
-                                word == "u" && k < source.length &&
-                                    source[k] !in "\\{}" -> k + 1
-                                k < source.length && source[k] == ' ' -> k + 1
-                                else -> k
-                            }
-                        }
-                        else -> {
-                            if (skipGroupDepth < 0 && next in "\\{}") out.append(next)
-                            i += 2
-                        }
+                irContent(title, detection.kind, slides)
+            }
+            DocKind.XLSX -> irContent(
+                title, detection.kind,
+                listOf(IrBlock.TableBlock(OfficeXmlParsers.parseXlsx(bytes)))
+            )
+            DocKind.CSV, DocKind.TSV -> {
+                val decoded = EncodingDetector.decode(bytes)
+                val rows = if (detection.kind == DocKind.TSV) {
+                    decoded.text.lines().filter { it.isNotBlank() }
+                        .map { it.split('\t') }
+                } else {
+                    CsvParser.parse(decoded.text)
+                }
+                irContent(
+                    title, detection.kind,
+                    listOf(IrBlock.TableBlock(rows)),
+                    charsetName = decoded.charsetName
+                )
+            }
+            DocKind.EPUB -> {
+                val book = EpubParser.parse(bytes)
+                val bookTitle = book.title ?: title
+                ReaderContent(
+                    title = bookTitle,
+                    kind = detection.kind,
+                    ir = DocumentIR(
+                        metadata = IrMetadata(
+                            title = bookTitle,
+                            kind = detection.kind,
+                            rtl = isRtlText(book.chapters.firstOrNull()?.text.orEmpty())
+                        ),
+                        blocks = book.chapters.map { IrBlock.Paragraph(it.text) }
+                    ),
+                    chapters = book.chapters
+                )
+            }
+            DocKind.TEXT, DocKind.MARKDOWN -> {
+                val decoded = EncodingDetector.decode(bytes)
+                irContent(
+                    title, detection.kind, paragraphs(decoded.text),
+                    charsetName = decoded.charsetName
+                )
+            }
+            DocKind.RTF -> irContent(
+                title, detection.kind, paragraphs(RtfParser.extractText(bytes))
+            )
+            DocKind.HTML -> {
+                val decoded = EncodingDetector.decode(bytes)
+                val text = HtmlText.extract(decoded.text)
+                ReaderContent(
+                    title = title,
+                    kind = detection.kind,
+                    ir = DocumentIR(
+                        metadata = IrMetadata(
+                            title = title,
+                            kind = detection.kind,
+                            rtl = isRtlText(text),
+                            charsetName = decoded.charsetName
+                        ),
+                        blocks = paragraphs(text),
+                        html = decoded.text
+                    ),
+                    html = decoded.text,
+                    charsetName = decoded.charsetName
+                )
+            }
+            DocKind.LEGACY_DOC, DocKind.LEGACY_XLS, DocKind.LEGACY_PPT ->
+                parseLegacy(title, detection, bytes)
+            DocKind.PDF -> ReaderContent(title = title, kind = DocKind.PDF)
+            DocKind.UNKNOWN -> throw DocumentParseException(
+                diagnostic(
+                    title, detection, bytes,
+                    if (detection.container == ContainerKind.UNKNOWN) {
+                        DiagnosticReason.UNSUPPORTED
+                    } else {
+                        DiagnosticReason.CORRUPT
                     }
+                )
+            )
+        }
+        val hasContent = content.blocks.isNotEmpty() &&
+            (content.text.isNotBlank() || content.table.isNotEmpty() ||
+                content.slides.isNotEmpty()) ||
+            content.chapters.isNotEmpty() || content.html != null ||
+            content.kind == DocKind.PDF
+        if (!hasContent) {
+            throw DocumentParseException(
+                diagnostic(title, detection, bytes, DiagnosticReason.CORRUPT)
+            )
+        }
+        return content
+    }
+
+    private fun parseLegacy(
+        title: String,
+        detection: Detection,
+        bytes: ByteArray
+    ): ReaderContent {
+        val result = when (detection.kind) {
+            DocKind.LEGACY_DOC -> Ole2LegacyParser.parseDoc(bytes)
+            DocKind.LEGACY_XLS -> Ole2LegacyParser.parseXls(bytes)
+            else -> Ole2LegacyParser.parsePpt(bytes)
+        }
+        val blocks: List<IrBlock> = when {
+            result.table.isNotEmpty() -> listOf(IrBlock.TableBlock(result.table))
+            result.slides.isNotEmpty() -> result.slides.map {
+                IrBlock.SlideBlock(it.title, it.bullets, it.notes)
+            }
+            result.paragraphs.isNotEmpty() ->
+                result.paragraphs.map { IrBlock.Paragraph(it) }
+            else -> {
+                // Structured parse found nothing: readable-run fallback, with
+                // the structured warnings preserved — never silent.
+                val fallback = LegacyOfficeExtractor.extractReadableText(bytes)
+                if (fallback.isBlank()) {
+                    throw DocumentParseException(
+                        diagnostic(title, detection, bytes, DiagnosticReason.CORRUPT)
+                    )
                 }
-                ch == '\r' || ch == '\n' -> i++
-                else -> {
-                    if (skipGroupDepth < 0) out.append(ch)
-                    i++
-                }
+                paragraphs(fallback)
             }
         }
-        return out.toString().replace(Regex("\n{3,}"), "\n\n").trim()
-    }
-}
-
-/** Tag-stripping for HTML quote/share text; display uses a safe WebView. */
-object HtmlText {
-    fun extract(html: String): String {
-        val withoutScripts = html
-            .replace(Regex("(?is)<script.*?</script>"), " ")
-            .replace(Regex("(?is)<style.*?</style>"), " ")
-            .replace(Regex("(?i)<br\\s*/?>"), "\n")
-            .replace(Regex("(?i)</(p|div|h1|h2|h3|h4|li|tr|blockquote)>"), "\n\n")
-        val stripped = withoutScripts.replace(Regex("<[^>]+>"), " ")
-        return decodeEntities(stripped)
-            .replace(Regex("[ \\t]+"), " ")
-            .lines().map { it.trim() }
-            .joinToString("\n")
-            .replace(Regex("\n{3,}"), "\n\n")
-            .trim()
+        return irContent(
+            title, detection.kind, blocks,
+            legacyOffice = true,
+            warnings = result.warnings
+        )
     }
 
-    private fun decodeEntities(text: String): String = text
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace(Regex("&#(\\d+);")) { match ->
-            match.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: match.value
-        }
-        .replace("&amp;", "&")
-}
-
-/**
- * Best-effort readable-text extraction from legacy OLE2 Office files
- * (.doc/.xls/.ppt): scans for UTF-16LE and Windows-1256 text runs and
- * keeps the plausible ones, so old Arabic documents still show their words.
- */
-object LegacyOfficeExtractor {
-
-    private val OLE2_MAGIC = byteArrayOf(
-        0xD0.toByte(), 0xCF.toByte(), 0x11.toByte(), 0xE0.toByte(),
-        0xA1.toByte(), 0xB1.toByte(), 0x1A.toByte(), 0xE1.toByte()
-    )
-
-    fun isOle2(bytes: ByteArray): Boolean =
-        bytes.size >= OLE2_MAGIC.size &&
-            OLE2_MAGIC.indices.all { bytes[it] == OLE2_MAGIC[it] }
-
-    fun extractReadableText(bytes: ByteArray): String {
-        val runs = LinkedHashSet<String>()
-        runs += utf16Runs(bytes)
-        runs += singleByteRuns(bytes)
-        return runs
+    private fun paragraphs(text: String): List<IrBlock> =
+        text.split(Regex("\\n\\s*\\n"))
             .map { it.trim() }
-            .filter { it.length >= 4 && letterRatio(it) > 0.55 }
-            .joinToString("\n")
-            .trim()
+            .filter { it.isNotEmpty() }
+            .map { IrBlock.Paragraph(it) }
+
+    private fun irContent(
+        title: String,
+        kind: DocKind,
+        blocks: List<IrBlock>,
+        legacyOffice: Boolean = false,
+        charsetName: String? = null,
+        warnings: List<String> = emptyList()
+    ): ReaderContent {
+        val ir = DocumentIR(
+            metadata = IrMetadata(
+                title = title,
+                kind = kind,
+                rtl = isRtlText(blocks.joinToString(" ") {
+                    when (it) {
+                        is IrBlock.Paragraph -> it.text
+                        is IrBlock.SlideBlock -> it.title
+                        is IrBlock.TableBlock ->
+                            it.rows.firstOrNull()?.joinToString(" ").orEmpty()
+                        is IrBlock.ListBlock -> it.items.firstOrNull().orEmpty()
+                    }
+                }),
+                legacyOffice = legacyOffice,
+                charsetName = charsetName,
+                warnings = warnings
+            ),
+            blocks = blocks
+        )
+        return ReaderContent(
+            title = title,
+            kind = kind,
+            ir = ir,
+            charsetName = charsetName,
+            legacyOffice = legacyOffice,
+            warnings = warnings
+        )
     }
 
-    private fun utf16Runs(bytes: ByteArray): List<String> {
-        val runs = mutableListOf<String>()
-        var i = 0
-        while (i + 1 < bytes.size) {
-            val start = i
-            val builder = StringBuilder()
-            while (i + 1 < bytes.size) {
-                val code = (bytes[i].toInt() and 0xFF) or ((bytes[i + 1].toInt() and 0xFF) shl 8)
-                val ch = code.toChar()
-                if (isReadable(ch)) {
-                    builder.append(ch)
-                    i += 2
-                } else break
-            }
-            if (builder.length >= 4) {
-                runs += builder.toString()
-            } else {
-                i = start + 1
-            }
-        }
-        return runs
-    }
-
-    private fun singleByteRuns(bytes: ByteArray): List<String> {
-        val charset = runCatching { Charset.forName("windows-1256") }.getOrNull()
-            ?: return emptyList()
-        val runs = mutableListOf<String>()
-        var start = -1
-        for (i in bytes.indices) {
-            val b = bytes[i].toInt() and 0xFF
-            val plausible = b in 0x20..0x7E || b >= 0xC0 || b == 0x0A || b == 0x0D || b == 0x09
-            if (plausible) {
-                if (start < 0) start = i
-            } else {
-                if (start >= 0 && i - start >= 6) {
-                    runs += String(bytes, start, i - start, charset)
-                }
-                start = -1
-            }
-        }
-        if (start >= 0 && bytes.size - start >= 6) {
-            runs += String(bytes, start, bytes.size - start, charset)
-        }
-        return runs
-    }
-
-    private fun isReadable(ch: Char): Boolean =
-        ch == '\n' || ch == '\r' || ch == '\t' ||
-            (ch in ' '..'~') ||
-            ch in '\u0600'..'\u06FF' ||
-            ch in '\uFB50'..'\uFDFF' ||
-            ch in '\uFE70'..'\uFEFF'
-
-    private fun letterRatio(text: String): Double {
-        if (text.isEmpty()) return 0.0
-        val letters = text.count { it.isLetter() || it.isWhitespace() }
-        return letters.toDouble() / text.length
-    }
+    fun diagnostic(
+        title: String,
+        detection: Detection,
+        bytes: ByteArray,
+        reason: DiagnosticReason
+    ): FileDiagnostic = FileDiagnostic(
+        title = title,
+        detectedKind = detection.kind,
+        container = detection.container,
+        evidence = detection.evidence,
+        sizeBytes = bytes.size.toLong(),
+        reason = reason
+    )
 }

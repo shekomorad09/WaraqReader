@@ -16,6 +16,7 @@ enum class DocKind(@StringRes val labelRes: Int) {
     XLSX(R.string.kind_sheet),
     LEGACY_XLS(R.string.kind_sheet),
     CSV(R.string.kind_sheet),
+    TSV(R.string.kind_tsv),
     PPTX(R.string.kind_slides),
     LEGACY_PPT(R.string.kind_slides),
     EPUB(R.string.kind_book),
@@ -25,7 +26,9 @@ enum class DocKind(@StringRes val labelRes: Int) {
     HTML(R.string.kind_web),
     UNKNOWN(R.string.kind_unknown);
 
-    val isSheet: Boolean get() = this == XLSX || this == LEGACY_XLS || this == CSV
+    val isSheet: Boolean get() = this == XLSX || this == LEGACY_XLS || this == CSV || this == TSV
+    val isPresentation: Boolean get() = this == PPTX || this == LEGACY_PPT
+    val isDocument: Boolean get() = this == PDF || this == DOCX || this == LEGACY_DOC || this == TEXT || this == MARKDOWN || this == RTF || this == HTML
     val isBook: Boolean get() = this == EPUB
     val isLegacyOffice: Boolean get() = this == LEGACY_DOC || this == LEGACY_XLS || this == LEGACY_PPT
 }
@@ -39,7 +42,7 @@ object FileRouter {
 
     val supportedExtensions: Set<String> = setOf(
         "pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx",
-        "epub", "txt", "html", "htm", "md", "rtf"
+        "epub", "txt", "html", "htm", "md", "rtf", "tsv"
     )
 
     val supportedMimeTypes: Set<String> = setOf(
@@ -57,7 +60,8 @@ object FileRouter {
         "text/html",
         "text/markdown",
         "application/rtf",
-        "text/rtf"
+        "text/rtf",
+        "text/tab-separated-values"
     )
 
     fun extensionOf(name: String?): String =
@@ -71,6 +75,7 @@ object FileRouter {
             "xlsx" -> return DocKind.XLSX
             "xls" -> return DocKind.LEGACY_XLS
             "csv" -> return DocKind.CSV
+            "tsv" -> return DocKind.TSV
             "pptx" -> return DocKind.PPTX
             "ppt" -> return DocKind.LEGACY_PPT
             "epub" -> return DocKind.EPUB
@@ -86,6 +91,7 @@ object FileRouter {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> DocKind.XLSX
             "application/vnd.ms-excel" -> DocKind.LEGACY_XLS
             "text/csv", "text/comma-separated-values" -> DocKind.CSV
+            "text/tab-separated-values" -> DocKind.TSV
             "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> DocKind.PPTX
             "application/vnd.ms-powerpoint" -> DocKind.LEGACY_PPT
             "application/epub+zip" -> DocKind.EPUB
@@ -124,7 +130,10 @@ data class RecentFile(
     val uri: String,
     val name: String,
     val kind: DocKind,
-    val openedAt: Long
+    val openedAt: Long,
+    /** Last page read (0-based) and total pages, for continue-reading. */
+    val lastPage: Int = 0,
+    val totalPages: Int = 0
 )
 
 /** Local-only recent files list, persisted in SharedPreferences as JSON. */
@@ -144,7 +153,9 @@ class RecentFilesStore(context: Context) {
                             name = obj.getString("name"),
                             kind = runCatching { DocKind.valueOf(obj.getString("kind")) }
                                 .getOrDefault(DocKind.UNKNOWN),
-                            openedAt = obj.optLong("openedAt")
+                            openedAt = obj.optLong("openedAt"),
+                            lastPage = obj.optInt("lastPage"),
+                            totalPages = obj.optInt("totalPages")
                         )
                     )
                 }
@@ -153,7 +164,13 @@ class RecentFilesStore(context: Context) {
     }
 
     fun record(file: RecentFile): List<RecentFile> {
-        val updated = (listOf(file) + load().filterNot { it.uri == file.uri }).take(MAX_ITEMS)
+        val previous = load().firstOrNull { it.uri == file.uri }
+        val merged = if (previous != null && file.lastPage == 0) {
+            file.copy(lastPage = previous.lastPage, totalPages = previous.totalPages)
+        } else {
+            file
+        }
+        val updated = (listOf(merged) + load().filterNot { it.uri == file.uri }).take(MAX_ITEMS)
         val array = JSONArray()
         updated.forEach { item ->
             array.put(
@@ -162,10 +179,25 @@ class RecentFilesStore(context: Context) {
                     .put("name", item.name)
                     .put("kind", item.kind.name)
                     .put("openedAt", item.openedAt)
+                    .put("lastPage", item.lastPage)
+                    .put("totalPages", item.totalPages)
             )
         }
         prefs.edit().putString(KEY, array.toString()).apply()
         return updated
+    }
+
+    /** Persists the last read page so continue-reading can resume. */
+    fun updateProgress(uri: String, lastPage: Int, totalPages: Int): List<RecentFile> {
+        val current = load()
+        val target = current.firstOrNull { it.uri == uri } ?: return current
+        return record(
+            target.copy(
+                lastPage = lastPage,
+                totalPages = totalPages,
+                openedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     private companion object {

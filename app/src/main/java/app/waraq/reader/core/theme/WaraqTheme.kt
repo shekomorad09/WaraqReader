@@ -12,22 +12,22 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Editorial Reading Studio identity: warm paper, navy ink, calm teal, terracotta. */
+/** v2 identity: ivory paper #FAF7F2, charcoal ink #1E2028, warm brick #B85A3A, sage #4F7768. */
 object WaraqColors {
-    val Paper = Color(0xFFFAF6EE)
-    val PaperCard = Color(0xFFFFFCF4)
-    val Ink = Color(0xFF14213D)
-    val InkSoft = Color(0xFF46536B)
-    val Teal = Color(0xFF0E7C7B)
-    val TealSoft = Color(0xFFDDEEEC)
-    val Terracotta = Color(0xFFC75B39)
-    val CoralSoft = Color(0xFFF7E3D8)
-    val Line = Color(0xFFE3D9C6)
-    val NightPaper = Color(0xFF101827)
-    val NightCard = Color(0xFF1A2438)
+    val Paper = Color(0xFFFAF7F2)
+    val PaperCard = Color(0xFFFFFFFF)
+    val Ink = Color(0xFF1E2028)
+    val InkSoft = Color(0xFF5A5E6B)
+    val Teal = Color(0xFF4F7768)
+    val TealSoft = Color(0xFFE2EBE5)
+    val Terracotta = Color(0xFFB85A3A)
+    val CoralSoft = Color(0xFFF6E3D9)
+    val Line = Color(0xFFE7DFD2)
+    val NightPaper = Color(0xFF17181E)
+    val NightCard = Color(0xFF22242E)
     val NightInk = Color(0xFFF2EBDD)
     val NightSoft = Color(0xFFB9C2D4)
-    val NightLine = Color(0xFF2C3A55)
+    val NightLine = Color(0xFF383B49)
 }
 
 private val LightScheme = lightColorScheme(
@@ -50,11 +50,11 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF4FB8B5),
+    primary = Color(0xFF8FB8A6),
     onPrimary = Color(0xFF062B2B),
-    primaryContainer = Color(0xFF16403F),
+    primaryContainer = Color(0xFF2C443A),
     onPrimaryContainer = WaraqColors.NightInk,
-    secondary = Color(0xFFE08A63),
+    secondary = Color(0xFFD98A68),
     onSecondary = Color(0xFF3A1708),
     secondaryContainer = Color(0xFF4A2A1C),
     onSecondaryContainer = WaraqColors.NightInk,
@@ -62,7 +62,7 @@ private val DarkScheme = darkColorScheme(
     onBackground = WaraqColors.NightInk,
     surface = WaraqColors.NightCard,
     onSurface = WaraqColors.NightInk,
-    surfaceVariant = Color(0xFF22314C),
+    surfaceVariant = Color(0xFF2B2D38),
     onSurfaceVariant = WaraqColors.NightSoft,
     outline = WaraqColors.NightLine,
     outlineVariant = WaraqColors.NightLine

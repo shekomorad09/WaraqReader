@@ -1,8 +1,16 @@
 package app.waraq.reader
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,11 +19,20 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.waraq.reader.core.document.DocumentIR
+import app.waraq.reader.core.document.IrBlock
+import app.waraq.reader.core.document.IrMetadata
+import app.waraq.reader.core.file_router.ContainerKind
+import app.waraq.reader.core.file_router.DiagnosticReason
 import app.waraq.reader.core.file_router.DocKind
+import app.waraq.reader.core.file_router.FileDiagnostic
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.core.theme.WaraqTheme
 import app.waraq.reader.feature_library.LibraryScreen
-import app.waraq.reader.feature_reader.Chapter
+import app.waraq.reader.feature_presentations.PresentationsScreen
+import app.waraq.reader.feature_reader.DiagnosticScreen
+import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
 import app.waraq.reader.feature_tables.excel_viewer.TablesScreen
@@ -29,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * Arabic RTL Roborazzi previews of the five key screens/states.
+ * Arabic RTL Roborazzi previews for v2 (6 named screens/states).
  * Images are recorded to build/outputs/roborazzi and uploaded by CI.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -60,112 +77,182 @@ class ScreenshotTest {
     }
 
     private val sampleRecents = listOf(
-        RecentFile("content://sample/1", "تقرير-المبيعات-الشهري.docx", DocKind.DOCX, 3),
-        RecentFile("content://sample/2", "ميزانية-المشروع.xlsx", DocKind.XLSX, 2),
-        RecentFile("content://sample/3", "رواية-الورق.epub", DocKind.EPUB, 1)
+        RecentFile(
+            "content://sample/1", "كتاب-الورق-والحبر.pdf", DocKind.PDF, 5,
+            lastPage = 41, totalPages = 180
+        ),
+        RecentFile("content://sample/2", "تقرير-المبيعات.docx", DocKind.DOCX, 4),
+        RecentFile("content://sample/3", "ميزانية-المشروع.xlsx", DocKind.XLSX, 3),
+        RecentFile("content://sample/4", "عرض-المبيعات.pptx", DocKind.PPTX, 2),
+        RecentFile("content://sample/5", "رواية-الورق.epub", DocKind.EPUB, 1)
     )
 
+    private fun samplePdfPage(): Bitmap {
+        val bitmap = Bitmap.createBitmap(900, 1273, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x1E, 0x20, 0x28)
+            textSize = 54f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x33, 0x35, 0x40)
+            textSize = 36f
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText("الفصل الأول: المكتبة القديمة", 450f, 140f, titlePaint)
+        val lines = listOf(
+            "في آخر الزقاق الضيق، حيث لا تصل ضوضاء السوق،",
+            "كانت مكتبة العم سالم تفتح بابها الخشبي كل صباح.",
+            "رائحة الورق العتيق تملأ المكان، والغبار يرقص في",
+            "أشعة الشمس المتسللة من النافذة العالية.",
+            "",
+            "في ذلك الصباح وجدت ليلى كتاباً بلا عنوان،",
+            "صفحاته بيضاء تماماً إلا من سطر واحد:",
+            "اكتبي حكايتك هنا."
+        )
+        var y = 260f
+        for (line in lines) {
+            canvas.drawText(line, 820f, y, bodyPaint)
+            y += 64f
+        }
+        return bitmap
+    }
+
     @Test
-    fun libraryWithCoachBubble() {
-        capture("01-library-ar") {
+    fun libraryAr() {
+        capture("library_ar") {
             LibraryScreen(
                 recents = sampleRecents,
                 onOpenFile = {},
                 onOpenRecent = {},
-                forceCoachBubble = true
+                forceCoachBubble = true,
+                onOpenSettings = {}
             )
         }
     }
 
     @Test
-    fun documentReader() {
-        capture("02-reader-docx-ar") {
-            ReaderScreen(
-                content = ReaderContent(
-                    title = "تقرير-المبيعات-الشهري.docx",
-                    kind = DocKind.DOCX,
-                    text = "ملخص الشهر\n\n" +
-                        "حققت المبيعات نمواً واضحاً هذا الشهر، إذ ارتفعت الإيرادات بنسبة " +
-                        "اثني عشر في المئة مقارنة بالشهر الماضي، مدفوعة بزيادة الطلب على " +
-                        "المنتجات الورقية والقرطاسية في بداية العام الدراسي.\n\n" +
-                        "أبرز النتائج\n\n" +
-                        "تصدّرت فئة الدفاتر المبيعات، تلتها الأقلام وأدوات الرسم. " +
-                        "ويوصي التقرير بزيادة المخزون قبل موسم الامتحانات، مع الحفاظ " +
-                        "على الأسعار الحالية لضمان استمرار النمو."
-                ),
+    fun pdfReaderImmersiveAr() {
+        capture("pdf_reader_immersive_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
                 onBack = {},
-                onQuoteShare = {},
-                onCopyTable = { _, _ -> },
-                onShareTable = {}
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = false
             )
         }
     }
 
     @Test
-    fun tablesTab() {
-        capture("03-tables-ar") {
-            TablesScreen(
-                sheetRecents = listOf(sampleRecents[1]),
-                scannedTable = emptyList(),
-                onOpenFile = {},
-                onOpenRecent = {},
-                onScanTable = {},
-                onCopyTable = {},
-                onShareTable = {},
-                forceCoachBubble = true
+    fun pdfReaderToolbarAr() {
+        capture("pdf_reader_toolbar_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true
             )
         }
     }
 
     @Test
-    fun scannedTableResult() {
-        capture("04-table-scan-result-ar") {
-            TablesScreen(
-                sheetRecents = emptyList(),
-                scannedTable = listOf(
-                    listOf("الصنف", "الكمية", "السعر"),
-                    listOf("دفاتر", "١٢", "٤٥"),
-                    listOf("أقلام حبر", "٣٠", "٢٥"),
-                    listOf("ورق طباعة", "٥", "١٨٠")
+    fun presentationsPptxAr() {
+        val slides = listOf(
+            IrBlock.SlideBlock(
+                title = "عرض المبيعات الشهري",
+                bullets = listOf(
+                    "نمو الإيرادات بنسبة اثني عشر في المئة",
+                    "تصدّرت فئة الدفاتر المبيعات",
+                    "زيادة المخزون قبل موسم الامتحانات"
                 ),
-                onOpenFile = {},
-                onOpenRecent = {},
-                onScanTable = {},
-                onCopyTable = {},
-                onShareTable = {}
+                notes = "ركّز على نمو فئة الدفاتر عند العرض."
+            ),
+            IrBlock.SlideBlock(
+                title = "الخطة القادمة",
+                bullets = listOf("التوسع الإقليمي", "إطلاق منتجات جديدة")
+            ),
+            IrBlock.SlideBlock(
+                title = "الخلاصة",
+                bullets = listOf("الحفاظ على الأسعار الحالية")
             )
-        }
-    }
-
-    @Test
-    fun epubReader() {
-        capture("05-reader-epub-ar") {
-            ReaderScreen(
-                content = ReaderContent(
-                    title = "رواية الورق",
-                    kind = DocKind.EPUB,
-                    chapters = listOf(
-                        Chapter(
-                            title = "الفصل الأول: المكتبة القديمة",
-                            text = "في آخر الزقاق الضيق، حيث لا تصل ضوضاء السوق، " +
-                                "كانت مكتبة العم سالم تفتح بابها الخشبي كل صباح. " +
-                                "رائحة الورق العتيق تملأ المكان، والغبار يرقص في " +
-                                "أشعة الشمس المتسللة من النافذة العالية.\n\n" +
-                                "في ذلك الصباح وجدت ليلى كتاباً بلا عنوان، " +
-                                "صفحاته بيضاء تماماً إلا من سطر واحد في أول صفحة: " +
-                                "اكتبي حكايتك هنا."
-                        ),
-                        Chapter(
-                            title = "الفصل الثاني: السطر الأول",
-                            text = "أمسكت ليلى القلم وترددت طويلاً قبل أن تكتب أول كلمة."
+        )
+        capture("presentations_pptx_ar") {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                ReaderScreen(
+                    content = ReaderContent(
+                        title = "عرض-المبيعات.pptx",
+                        kind = DocKind.PPTX,
+                        ir = DocumentIR(
+                            metadata = IrMetadata("عرض-المبيعات.pptx", DocKind.PPTX, rtl = true),
+                            blocks = slides
                         )
-                    )
+                    ),
+                    onBack = {},
+                    onQuoteText = {},
+                    onQuoteImage = {},
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun tablesGridAr() {
+        capture("tables_grid_ar") {
+            TablesScreen(
+                sheetRecents = listOf(sampleRecents[2]),
+                scannedTable = listOf(
+                    listOf("الصنف", "الكمية", "السعر", "المجموع"),
+                    listOf("دفاتر", "١٢", "٤٥", "٥٤٠"),
+                    listOf("أقلام حبر", "٣٠", "٢٥", "٧٥٠"),
+                    listOf("ورق طباعة", "٥", "١٨٠", "٩٠٠"),
+                    listOf("مساطر", "٢٠", "١٠", "٢٠٠")
                 ),
-                onBack = {},
-                onQuoteShare = {},
-                onCopyTable = { _, _ -> },
-                onShareTable = {},
-                forceCoachBubble = true
+                onOpenFile = {},
+                onOpenRecent = {},
+                onScanTable = {},
+                onCopyTable = {},
+                onShareTable = {}
+            )
+        }
+    }
+
+    @Test
+    fun unsupportedDiagnosticAr() {
+        capture("unsupported_diagnostic_ar") {
+            DiagnosticScreen(
+                diagnostic = FileDiagnostic(
+                    title = "163803",
+                    detectedKind = DocKind.UNKNOWN,
+                    container = ContainerKind.OLE2,
+                    evidence = "D0 CF 11 E0",
+                    sizeBytes = 163803,
+                    reason = DiagnosticReason.PROTECTED
+                ),
+                onBack = {}
+            )
+        }
+    }
+
+    @Test
+    fun presentationsTabAr() {
+        capture("presentations_tab_ar") {
+            PresentationsScreen(
+                presentationRecents = listOf(sampleRecents[3]),
+                onOpenFile = {},
+                onOpenRecent = {}
             )
         }
     }

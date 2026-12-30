@@ -1,13 +1,6 @@
 package app.waraq.reader.feature_reader
 
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.webkit.WebView
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,43 +24,44 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.waraq.reader.R
 import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
+import app.waraq.reader.core.document.IrBlock
+import app.waraq.reader.core.file_router.ContainerKind
+import app.waraq.reader.core.file_router.DiagnosticReason
 import app.waraq.reader.core.file_router.DocKind
+import app.waraq.reader.core.file_router.FileDiagnostic
 import app.waraq.reader.core.i18n.ContentOrRtl
+import app.waraq.reader.feature_presentations.SlideStage
 import app.waraq.reader.feature_tables.excel_viewer.TableExportFormat
 import app.waraq.reader.feature_tables.excel_viewer.TableResultCard
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
 
+/**
+ * Reader for every non-PDF format. Content arrives as DocumentIR blocks;
+ * presentations get the slide stage, tables the virtualized grid, books
+ * chapter paging, and quote always opens a preview before sharing.
+ */
 @Composable
 fun ReaderScreen(
     content: ReaderContent,
     onBack: () -> Unit,
-    onQuoteShare: (String) -> Unit,
+    onQuoteText: (QuoteCard) -> Unit,
+    onQuoteImage: (QuoteCard) -> Unit,
     onCopyTable: (TableExportFormat, List<List<String>>) -> Unit,
     onShareTable: (List<List<String>>) -> Unit,
     modifier: Modifier = Modifier,
@@ -76,17 +69,25 @@ fun ReaderScreen(
 ) {
     var selection by remember(content.title) { mutableStateOf("") }
     var chapterIndex by remember(content.title) { mutableIntStateOf(0) }
+    var quoteCard by remember(content.title) { mutableStateOf<QuoteCard?>(null) }
     val chapters = content.chapters
     val currentChapter = chapters.getOrNull(chapterIndex)
+
+    fun openQuote(page: Int? = null, text: String = "") {
+        quoteCard = QuoteCardFactory.fromSelection(
+            bookTitle = content.title,
+            pageNumber = page,
+            selection = text.ifBlank { selection },
+            fallbackSummary = currentChapter?.text?.take(600) ?: content.summary()
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ReaderTopBar(
                 title = content.title,
                 onBack = onBack,
-                onQuoteShare = {
-                    onQuoteShare(selection.ifBlank { currentChapter?.text?.take(600) ?: content.summary() })
-                }
+                onQuoteShare = { openQuote() }
             )
             Column(
                 modifier = Modifier
@@ -96,29 +97,33 @@ fun ReaderScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (content.legacyOffice) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text(
-                                text = stringResource(R.string.legacy_office_title),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.legacy_office_body),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    }
+                    LegacyBadge()
                 }
 
                 when {
                     content.html != null -> HtmlReader(
                         html = content.html,
                         charsetName = content.charsetName
+                    )
+                    content.slides.isNotEmpty() -> SlideStage(
+                        title = content.title,
+                        slides = content.slides,
+                        onQuoteSlide = { slide, slideIndex ->
+                            openQuote(
+                                page = slideIndex + 1,
+                                text = (listOf(slide.title) + slide.bullets)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n")
+                            )
+                        },
+                        onShareSlide = { slide, slideIndex ->
+                            openQuote(
+                                page = slideIndex + 1,
+                                text = (listOf(slide.title) + slide.bullets)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n")
+                            )
+                        }
                     )
                     content.table.isNotEmpty() -> TableResultCard(
                         title = content.title,
@@ -132,7 +137,9 @@ fun ReaderScreen(
                             count = chapters.size,
                             isBook = content.kind == DocKind.EPUB,
                             onPrevious = { if (chapterIndex > 0) chapterIndex-- },
-                            onNext = { if (chapterIndex < chapters.lastIndex) chapterIndex++ }
+                            onNext = {
+                                if (chapterIndex < chapters.lastIndex) chapterIndex++
+                            }
                         )
                         if (currentChapter.title.isNotBlank()) {
                             Text(
@@ -144,6 +151,17 @@ fun ReaderScreen(
                             text = currentChapter.text,
                             onSelectionChange = { selection = it }
                         )
+                    }
+                    content.blocks.isNotEmpty() -> {
+                        content.blocks.forEach { block ->
+                            IrBlockView(
+                                block = block,
+                                onSelectionChange = { selection = it },
+                                onCopyTable = onCopyTable,
+                                onShareTable = onShareTable,
+                                title = content.title
+                            )
+                        }
                     }
                     content.text.isNotBlank() -> SelectableReaderText(
                         text = content.text,
@@ -182,10 +200,220 @@ fun ReaderScreen(
                 .padding(end = 16.dp, bottom = 24.dp)
         )
     }
+
+    quoteCard?.let { card ->
+        QuotePreviewDialog(
+            card = card,
+            onDismiss = { quoteCard = null },
+            onShareText = { quoteCard = null; onQuoteText(it) },
+            onShareImage = { quoteCard = null; onQuoteImage(it) }
+        )
+    }
 }
 
 @Composable
-fun ReaderTopBar(title: String, onBack: () -> Unit, onQuoteShare: () -> Unit) {
+fun LegacyBadge() {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text(
+                text = stringResource(R.string.legacy_text_mode_badge),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.legacy_office_body),
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    }
+}
+
+@Composable
+private fun IrBlockView(
+    block: IrBlock,
+    onSelectionChange: (String) -> Unit,
+    onCopyTable: (TableExportFormat, List<List<String>>) -> Unit,
+    onShareTable: (List<List<String>>) -> Unit,
+    title: String
+) {
+    when (block) {
+        is IrBlock.Paragraph -> {
+            if (block.headingLevel > 0) {
+                Text(
+                    text = block.text,
+                    style = when (block.headingLevel) {
+                        1 -> MaterialTheme.typography.headlineMedium
+                        2 -> MaterialTheme.typography.headlineSmall
+                        else -> MaterialTheme.typography.titleLarge
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                SelectableReaderText(text = block.text, onSelectionChange = onSelectionChange)
+            }
+        }
+        is IrBlock.ListBlock -> Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                block.items.forEachIndexed { index, item ->
+                    Row {
+                        Text(
+                            text = if (block.ordered) "${index + 1}.  " else "•  ",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+        is IrBlock.TableBlock -> TableResultCard(
+            title = title,
+            rows = block.rows,
+            onCopyTable = { format -> onCopyTable(format, block.rows) },
+            onShareTable = { onShareTable(block.rows) }
+        )
+        is IrBlock.SlideBlock -> Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text(text = block.title, style = MaterialTheme.typography.titleLarge)
+                block.bullets.forEach { bullet ->
+                    Text(text = "• $bullet", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Arabic diagnostic card for a file that could not be opened: detected type,
+ * container, magic-bytes evidence, size, and whether it is protected,
+ * corrupt, or not supported yet — never a blind error.
+ */
+@Composable
+fun DiagnosticScreen(
+    diagnostic: FileDiagnostic,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        ReaderTopBar(title = diagnostic.title, onBack = onBack, onQuoteShare = null)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.diagnostic_title),
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = diagnostic.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    DiagnosticRow(
+                        stringResource(
+                            R.string.diagnostic_detected,
+                            stringResource(diagnostic.detectedKind.labelRes)
+                        )
+                    )
+                    DiagnosticRow(
+                        stringResource(
+                            R.string.diagnostic_container,
+                            stringResource(containerLabelRes(diagnostic.container))
+                        )
+                    )
+                    DiagnosticRow(
+                        stringResource(R.string.diagnostic_evidence, diagnostic.evidence)
+                    )
+                    DiagnosticRow(
+                        stringResource(
+                            R.string.diagnostic_size,
+                            formatSize(diagnostic.sizeBytes)
+                        )
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(reasonLabelRes(diagnostic.reason)),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    Button(onClick = onBack, shape = RoundedCornerShape(16.dp)) {
+                        Text(stringResource(R.string.back))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(text: String) {
+    Text(text = text, style = MaterialTheme.typography.bodyLarge)
+}
+
+private fun containerLabelRes(container: ContainerKind): Int = when (container) {
+    ContainerKind.PDF -> R.string.container_pdf
+    ContainerKind.ZIP -> R.string.container_zip
+    ContainerKind.OLE2 -> R.string.container_ole2
+    ContainerKind.HTML -> R.string.container_html
+    ContainerKind.RTF -> R.string.container_rtf
+    ContainerKind.TEXT -> R.string.container_text
+    ContainerKind.UNKNOWN -> R.string.container_unknown
+}
+
+private fun reasonLabelRes(reason: DiagnosticReason): Int = when (reason) {
+    DiagnosticReason.PROTECTED -> R.string.diagnostic_reason_protected
+    DiagnosticReason.CORRUPT -> R.string.diagnostic_reason_corrupt
+    DiagnosticReason.UNSUPPORTED -> R.string.diagnostic_reason_unsupported
+    DiagnosticReason.EMPTY -> R.string.diagnostic_reason_empty
+    DiagnosticReason.UNREADABLE -> R.string.diagnostic_reason_unreadable
+}
+
+fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    else -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+fun ReaderTopBar(title: String, onBack: () -> Unit, onQuoteShare: (() -> Unit)?) {
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
@@ -207,14 +435,16 @@ fun ReaderTopBar(title: String, onBack: () -> Unit, onQuoteShare: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Button(onClick = onQuoteShare, shape = RoundedCornerShape(16.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_quote),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.quote_share))
+            if (onQuoteShare != null) {
+                Button(onClick = onQuoteShare, shape = RoundedCornerShape(16.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_quote),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.quote_share))
+                }
             }
         }
     }
@@ -334,188 +564,5 @@ fun HtmlReader(html: String, charsetName: String?) {
                 modifier = Modifier.fillMaxSize()
             )
         }
-    }
-}
-
-/**
- * PDF reading through the platform PdfRenderer: page by page, pinch zoom,
- * quote/share summary, and sharing the rendered page as an image.
- */
-@Composable
-fun PdfReaderScreen(
-    title: String,
-    uri: Uri,
-    onBack: () -> Unit,
-    onQuoteShare: (String) -> Unit,
-    onSharePageImage: (File) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var pageIndex by remember(uri) { mutableIntStateOf(0) }
-    var scale by remember(uri) { mutableFloatStateOf(1f) }
-    var offsetX by remember(uri) { mutableFloatStateOf(0f) }
-    var offsetY by remember(uri) { mutableFloatStateOf(0f) }
-
-    val rendererState = produceState<PdfSession?>(initialValue = null, uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: return@runCatching null
-                PdfSession(descriptor, PdfRenderer(descriptor))
-            }.getOrNull()
-        }
-    }
-    val session = rendererState.value
-    DisposableEffect(session) {
-        onDispose { session?.close() }
-    }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        val pageCount = session?.renderer?.pageCount ?: 0
-        ReaderTopBar(
-            title = title,
-            onBack = onBack,
-            onQuoteShare = {
-                onQuoteShare(
-                    context.getString(
-                        R.string.pdf_quote_summary,
-                        title,
-                        pageIndex + 1,
-                        pageCount.coerceAtLeast(1)
-                    )
-                )
-            }
-        )
-        if (session == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return@Column
-        }
-
-        val bitmapState = produceState<Bitmap?>(initialValue = null, session, pageIndex) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { session.renderPage(pageIndex) }.getOrNull()
-            }
-        }
-        val bitmap = bitmapState.value
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (bitmap == null) {
-                CircularProgressIndicator()
-            } else {
-                val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-                    scale = (scale * zoomChange).coerceIn(1f, 5f)
-                    offsetX += panChange.x
-                    offsetY += panChange.y
-                }
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = stringResource(
-                        R.string.page_of, pageIndex + 1, pageCount
-                    ),
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offsetX,
-                            translationY = offsetY
-                        )
-                        .transformable(transformState)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            OutlinedButton(
-                onClick = { if (pageIndex > 0) pageIndex-- },
-                enabled = pageIndex > 0
-            ) {
-                Text(stringResource(R.string.previous_page))
-            }
-            Text(
-                text = stringResource(R.string.page_of, pageIndex + 1, pageCount),
-                style = MaterialTheme.typography.titleMedium
-            )
-            OutlinedButton(
-                onClick = { if (pageIndex < pageCount - 1) pageIndex++ },
-                enabled = pageIndex < pageCount - 1
-            ) {
-                Text(stringResource(R.string.next_page))
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            OutlinedButton(onClick = { scale = (scale / 1.25f).coerceAtLeast(1f) }) {
-                Text(stringResource(R.string.zoom_out))
-            }
-            OutlinedButton(onClick = { scale = (scale * 1.25f).coerceAtMost(5f) }) {
-                Text(stringResource(R.string.zoom_in))
-            }
-            Button(
-                onClick = {
-                    val current = bitmap ?: return@Button
-                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-                    val file = File(dir, "waraq-page-${pageIndex + 1}.png")
-                    FileOutputStream(file).use { out ->
-                        current.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    }
-                    onSharePageImage(file)
-                },
-                enabled = bitmap != null
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_share),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.share_page_image))
-            }
-        }
-    }
-}
-
-private class PdfSession(
-    private val descriptor: ParcelFileDescriptor,
-    val renderer: PdfRenderer
-) {
-    @Synchronized
-    fun renderPage(index: Int): Bitmap {
-        val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
-        try {
-            val width = 1240
-            val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(android.graphics.Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            return bitmap
-        } finally {
-            page.close()
-        }
-    }
-
-    fun close() {
-        runCatching { renderer.close() }
-        runCatching { descriptor.close() }
     }
 }

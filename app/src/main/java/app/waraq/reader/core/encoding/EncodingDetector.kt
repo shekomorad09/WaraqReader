@@ -2,6 +2,7 @@ package app.waraq.reader.core.encoding
 
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
@@ -66,7 +67,8 @@ object EncodingDetector {
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
         decoder.decode(ByteBuffer.wrap(bytes)).toString()
-    } catch (e: Exception) {
+    } catch (e: CharacterCodingException) {
+        // Not valid UTF-8: caller falls through to Windows-1256 / ISO-8859-6.
         null
     }
 

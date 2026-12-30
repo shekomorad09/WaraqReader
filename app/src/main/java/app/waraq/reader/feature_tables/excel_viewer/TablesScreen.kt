@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -223,46 +225,97 @@ fun TableResultCard(
     }
 }
 
-/** Spreadsheet grid; columns keep their data order left-to-right. */
+/**
+ * Virtualized 2D grid: only visible rows are composed (LazyColumn), the
+ * header row stays frozen above the scrolling body, horizontal scrolling is
+ * shared between header and body, and rows reveal in chunks so huge sheets
+ * never compose thousands of cells at once on a 4 GB device.
+ */
 @Composable
 fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
     val width = rows.maxOf { it.size }
+    val horizontalState = rememberScrollState()
+    var revealedRows by androidx.compose.runtime.remember(rows) {
+        androidx.compose.runtime.mutableIntStateOf(minOf(rows.size, 120))
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cellWidth = maxOf(104.dp, maxWidth / width)
-        Column(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-        ) {
-            rows.forEachIndexed { rowIndex, row ->
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val cellWidth = maxOf(104.dp, maxWidth / width)
+            Column(
+                modifier = Modifier
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+                // Frozen header row
                 Row(
-                    modifier = Modifier.background(
-                        when {
-                            rowIndex == 0 -> MaterialTheme.colorScheme.primaryContainer
-                            rowIndex % 2 == 0 -> MaterialTheme.colorScheme.surface
-                            else -> MaterialTheme.colorScheme.background
-                        }
-                    )
+                    modifier = Modifier
+                        .horizontalScroll(horizontalState)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     for (column in 0 until width) {
-                        Box(
+                        GridCell(
+                            text = rows.first().getOrElse(column) { "" },
+                            width = cellWidth,
+                            bold = true
+                        )
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp)
+                ) {
+                    items(
+                        count = (revealedRows - 1).coerceAtLeast(0),
+                        key = { it }
+                    ) { bodyIndex ->
+                        val rowIndex = bodyIndex + 1
+                        val row = rows[rowIndex]
+                        Row(
                             modifier = Modifier
-                                .width(cellWidth)
-                                .border(0.5.dp, MaterialTheme.colorScheme.outline)
-                                .padding(horizontal = 10.dp, vertical = 9.dp)
+                                .horizontalScroll(horizontalState)
+                                .background(
+                                    if (rowIndex % 2 == 0) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    }
+                                )
                         ) {
-                            Text(
-                                text = row.getOrElse(column) { "" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (rowIndex == 0) FontWeight.Bold else FontWeight.Normal
-                            )
+                            for (column in 0 until width) {
+                                GridCell(
+                                    text = row.getOrElse(column) { "" },
+                                    width = cellWidth,
+                                    bold = false
+                                )
+                            }
+                        }
+                    }
+                    if (revealedRows < rows.size) {
+                        item {
+                            androidx.compose.runtime.LaunchedEffect(revealedRows) {
+                                revealedRows = minOf(rows.size, revealedRows + 120)
+                            }
                         }
                     }
                 }
             }
         }
-      }
+    }
+}
+
+@Composable
+private fun GridCell(text: String, width: androidx.compose.ui.unit.Dp, bold: Boolean) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .border(0.5.dp, MaterialTheme.colorScheme.outline)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 3
+        )
     }
 }

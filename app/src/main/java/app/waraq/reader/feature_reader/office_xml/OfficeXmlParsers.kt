@@ -1,6 +1,8 @@
 package app.waraq.reader.feature_reader.office_xml
 
+import app.waraq.reader.core.document.IrBlock
 import org.xmlpull.v1.XmlPullParser
+import app.waraq.reader.core.document.IrBlock
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -67,6 +69,147 @@ object OfficeXmlParsers {
         return slideNames.map { name ->
             paragraphsFromXml(entries.getValue(name), paragraphTag = "p", textTag = "t")
         }.filter { it.isNotBlank() }
+    }
+
+
+    data class PptxSlide(val title: String, val bullets: List<String>, val notes: String)
+
+    /**
+     * PPTX slides with titles, bullets and speaker notes
+     * (ppt/notesSlides/notesSlideN.xml matched by slide number).
+     */
+    fun parsePptxSlides(bytes: ByteArray): List<PptxSlide> {
+        val entries = unzip(bytes)
+        val slideNames = entries.keys
+            .filter { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
+            .sortedBy { slideNumber(it) }
+        return slideNames.map { name ->
+            val paragraphs = paragraphsFromXml(entries.getValue(name), "p", "t")
+                .lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val notesName = "ppt/notesSlides/notesSlide${slideNumber(name)}.xml"
+            val notes = entries[notesName]?.let {
+                paragraphsFromXml(it, "p", "t")
+            }.orEmpty()
+            PptxSlide(
+                title = paragraphs.firstOrNull().orEmpty(),
+                bullets = paragraphs.drop(1),
+                notes = notes
+            )
+        }.filter { it.title.isNotEmpty() || it.bullets.isNotEmpty() }
+    }
+
+    /**
+     * DOCX as IR blocks: heading styles (w:pStyle Heading1..3 / Title),
+     * list paragraphs (w:numPr), and tables (w:tbl/w:tr/w:tc) become
+     * structured blocks instead of one flat string.
+     */
+    fun parseDocxBlocks(bytes: ByteArray): List<IrBlock> {
+        val entries = unzip(bytes)
+        val document = entries["word/document.xml"]
+            ?: entries.entries.firstOrNull { it.key.endsWith("document.xml") }?.value
+            ?: return emptyList()
+        val parser = newParser(document)
+        val blocks = mutableListOf<IrBlock>()
+        var inParagraph = false
+        var inText = false
+        var headingLevel = 0
+        var isListItem = false
+        val current = StringBuilder()
+        val listBuffer = mutableListOf<String>()
+        var tableRows: MutableList<List<String>>? = null
+        var tableRow: MutableList<String>? = null
+        var cellText: StringBuilder? = null
+        var inCellParagraph = false
+
+        fun flushList() {
+            if (listBuffer.isNotEmpty()) {
+                blocks += IrBlock.ListBlock(listBuffer.toList())
+                listBuffer.clear()
+            }
+        }
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "tbl" -> { flushList(); tableRows = mutableListOf() }
+                    "tr" -> if (tableRows != null) tableRow = mutableListOf()
+                    "tc" -> if (tableRows != null) cellText = StringBuilder()
+                    "p" -> {
+                        if (cellText != null) {
+                            inCellParagraph = true
+                        } else if (tableRows == null) {
+                            inParagraph = true
+                            headingLevel = 0
+                            isListItem = false
+                            current.setLength(0)
+                        }
+                    }
+                    "pStyle" -> if (inParagraph) {
+                        val style = parser.getAttributeValue(
+                            "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                            "val"
+                        ) ?: parser.getAttributeValue(null, "val") ?: ""
+                        headingLevel = when {
+                            style.contains("Title", ignoreCase = true) -> 1
+                            style.contains("Heading1", ignoreCase = true) ||
+                                style.contains("Heading 1", ignoreCase = true) -> 1
+                            style.contains("Heading2", ignoreCase = true) ||
+                                style.contains("Heading 2", ignoreCase = true) -> 2
+                            style.contains("Heading", ignoreCase = true) -> 3
+                            else -> 0
+                        }
+                    }
+                    "numPr" -> if (inParagraph) isListItem = true
+                    "t" -> inText = true
+                    "tab" -> if (inText || inParagraph) current.append('\t')
+                    "br", "cr" -> current.append('\n')
+                }
+                XmlPullParser.TEXT -> if (inText) {
+                    if (cellText != null) cellText.append(parser.text)
+                    else if (inParagraph) current.append(parser.text)
+                }
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "t" -> inText = false
+                    "p" -> {
+                        if (inCellParagraph) {
+                            cellText?.append(' ')
+                            inCellParagraph = false
+                        } else if (inParagraph) {
+                            val text = current.toString().trim()
+                            if (text.isNotEmpty()) {
+                                if (isListItem) {
+                                    listBuffer += text
+                                } else {
+                                    flushList()
+                                    blocks += IrBlock.Paragraph(text, headingLevel)
+                                }
+                            }
+                            inParagraph = false
+                        }
+                    }
+                    "tc" -> {
+                        cellText?.let { tableRow?.add(it.toString().trim()) }
+                        cellText = null
+                    }
+                    "tr" -> {
+                        tableRow?.let { row ->
+                            if (row.any { it.isNotEmpty() }) tableRows?.add(row)
+                        }
+                        tableRow = null
+                    }
+                    "tbl" -> {
+                        tableRows?.takeIf { it.isNotEmpty() }?.let {
+                            blocks += IrBlock.TableBlock(it)
+                        }
+                        tableRows = null
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        flushList()
+        return blocks
     }
 
     private fun slideNumber(name: String): Int =
