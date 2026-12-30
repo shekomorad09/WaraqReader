@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -211,11 +210,12 @@ fun TableResultCard(
         }
     }
 
+    Box(modifier = modifier.fillMaxWidth()) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 2.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(18.dp)) {
             Text(text = title, style = MaterialTheme.typography.titleLarge)
@@ -334,46 +334,73 @@ fun TableResultCard(
         }
     }
 
+
     cellPreview?.let { (rowIndex, column) ->
         val row = visibleBody.getOrNull(rowIndex)
         val cell = row?.getOrElse(column) { "" }.orEmpty()
         val clipboard = LocalClipboardManager.current
-        AlertDialog(
-            onDismissRequest = { cellPreview = null },
-            title = {
-                Text(
-                    text = rows.firstOrNull()?.getOrElse(column) { "" }
-                        ?.ifBlank { stringResource(R.string.cell_preview_title) }
-                        ?: stringResource(R.string.cell_preview_title)
+        // Inline floating card (not a separate dialog window): captures
+        // in previews and keeps the grid visible behind the preview.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)
                 )
-            },
-            text = {
-                SelectionContainer {
-                    Text(text = cell, style = MaterialTheme.typography.bodyLarge)
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(cell))
-                        cellPreview = null
-                    }) { Text(stringResource(R.string.copy_cell)) }
-                    Button(onClick = {
-                        clipboard.setText(
-                            AnnotatedString(
-                                TableExport.toTsv(listOf(row.orEmpty()))
-                            )
+                .clickable { cellPreview = null },
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .clickable { }
+            ) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = rows.firstOrNull()?.getOrElse(column) { "" }
+                            ?.ifBlank {
+                                stringResource(R.string.cell_preview_title)
+                            }
+                            ?: stringResource(R.string.cell_preview_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    SelectionContainer {
+                        Text(
+                            text = cell,
+                            style = MaterialTheme.typography.bodyLarge
                         )
-                        cellPreview = null
-                    }) { Text(stringResource(R.string.copy_row)) }
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { cellPreview = null }) {
-                    Text(stringResource(R.string.cancel))
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = {
+                            clipboard.setText(AnnotatedString(cell))
+                            cellPreview = null
+                        }) { Text(stringResource(R.string.copy_cell)) }
+                        Button(onClick = {
+                            clipboard.setText(
+                                AnnotatedString(
+                                    TableExport.toTsv(listOf(row.orEmpty()))
+                                )
+                            )
+                            cellPreview = null
+                        }) { Text(stringResource(R.string.copy_row)) }
+                        OutlinedButton(onClick = { cellPreview = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
                 }
             }
-        )
+        }
+    }
     }
 }
 
