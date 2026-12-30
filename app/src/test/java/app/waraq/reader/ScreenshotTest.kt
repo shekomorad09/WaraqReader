@@ -128,7 +128,6 @@ class ScreenshotTest {
                 recents = sampleRecents,
                 onOpenFile = {},
                 onOpenRecent = {},
-                forceCoachBubble = true,
                 onOpenSettings = {}
             )
         }
@@ -188,8 +187,7 @@ class ScreenshotTest {
             )
         )
         capture("presentations_pptx_ar") {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                ReaderScreen(
+            ReaderScreen(
                     content = ReaderContent(
                         title = "عرض-المبيعات.pptx",
                         kind = DocKind.PPTX,
@@ -203,8 +201,7 @@ class ScreenshotTest {
                     onQuoteImage = {},
                     onCopyTable = { _, _ -> },
                     onShareTable = {}
-                )
-            }
+            )
         }
     }
 

@@ -406,10 +406,14 @@ private fun reasonLabelRes(reason: DiagnosticReason): Int = when (reason) {
     DiagnosticReason.UNREADABLE -> R.string.diagnostic_reason_unreadable
 }
 
-fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-    else -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
+fun formatSize(bytes: Long): String {
+    val raw = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+        else -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
+    }
+    // LTR isolate so the unit never flips to the front in Arabic text.
+    return "\u2066$raw\u2069"
 }
 
 @Composable

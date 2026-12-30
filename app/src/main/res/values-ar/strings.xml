@@ -81,8 +81,8 @@
     <string name="appearance_system">النظام</string>
     <string name="presentations_empty">لا عروض بعد. ملفات باوربوينت التي تفتحها ستتجمع هنا.</string>
     <string name="slide_of">شريحة %1$d من %2$d</string>
-    <string name="previous_slide">الشريحة السابقة</string>
-    <string name="next_slide">الشريحة التالية</string>
+    <string name="previous_slide">السابقة</string>
+    <string name="next_slide">التالية</string>
     <string name="speaker_notes">ملاحظات المتحدث</string>
     <string name="no_speaker_notes">لا ملاحظات متحدث لهذه الشريحة.</string>
     <string name="quote_slide_text">اقتباس نص الشريحة</string>

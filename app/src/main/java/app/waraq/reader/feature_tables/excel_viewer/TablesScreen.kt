@@ -245,7 +245,7 @@ fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-            val cellWidth = maxOf(104.dp, maxWidth / width)
+            val cellWidth = if (maxWidth / width >= 72.dp) maxWidth / width else 104.dp
             Column(
                 modifier = Modifier
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
