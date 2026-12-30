@@ -28,8 +28,8 @@
     <string name="legacy_office_title">Legacy Office file</string>
     <string name="legacy_office_body">This is a very old binary Office format (OLE2). Waraq extracted every readable passage it could find below. If the text looks incomplete, the file may be protected or too old — saving a copy as DOCX, XLSX or PPTX on a computer will make it fully readable.</string>
     <string name="page_of">Page %1$d of %2$d</string>
-    <string name="previous_page">Previous page</string>
-    <string name="next_page">Next page</string>
+    <string name="previous_page">Previous</string>
+    <string name="next_page">Next</string>
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
     <string name="pdf_quote_summary">From %1$s, page %2$d of %3$d, shared with Waraq.</string>
@@ -140,8 +140,6 @@
     <string name="search_no_results">No matches in the indexed text yet. Open documents first so their text is indexed.</string>
     <string name="search_results">Search results</string>
     <string name="crop_confirm">Read this table</string>
-    <string name="previous_page">Previous</string>
-    <string name="next_page">Next</string>
     <string name="copy_text">Copy text</string>
     <string name="copy_tsv">Copy TSV</string>
     <string name="table_search_hint">Search rows…</string>
