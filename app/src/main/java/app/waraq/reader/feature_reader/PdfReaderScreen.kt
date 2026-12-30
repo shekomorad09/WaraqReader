@@ -1151,13 +1151,9 @@ private fun PdfPage(
             loupeAt?.let { touch ->
                 val diameterDp = 150.dp
                 val diameterPx = with(density) { diameterDp.toPx() } / scale
-                val (tx, ty) = PdfLoupe.loupeTranslation(
-                    touchX = touch.x,
-                    touchY = touch.y,
-                    loupeDiameterPx = diameterPx,
-                    currentScale = 1f
-                )
-                Box(
+                // Draw only the magnified source region of the page
+                // bitmap into the circle (2.5x), centred on the touch.
+                androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -1174,21 +1170,26 @@ private fun PdfPage(
                             shape = CircleShape
                         )
                 ) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        colorFilter = colorFilter,
-                        modifier = Modifier
-                            .graphicsLayer(translationX = tx, translationY = ty)
-                            .requiredSize(
-                                width = with(density) {
-                                    (baseWidth * PdfLoupe.LOUPE_SCALE).toDp()
-                                },
-                                height = with(density) {
-                                    (baseHeight * PdfLoupe.LOUPE_SCALE).toDp()
-                                }
-                            )
+                    val srcWidth = (bitmap.width *
+                        diameterPx / (baseWidth * PdfLoupe.LOUPE_SCALE))
+                        .toInt().coerceIn(1, bitmap.width)
+                    val srcHeight = (bitmap.height *
+                        diameterPx / (baseHeight * PdfLoupe.LOUPE_SCALE))
+                        .toInt().coerceIn(1, bitmap.height)
+                    val centerX = (touch.x / baseWidth * bitmap.width).toInt()
+                    val centerY = (touch.y / baseHeight * bitmap.height).toInt()
+                    val srcX = (centerX - srcWidth / 2)
+                        .coerceIn(0, bitmap.width - srcWidth)
+                    val srcY = (centerY - srcHeight / 2)
+                        .coerceIn(0, bitmap.height - srcHeight)
+                    drawImage(
+                        image = bitmap.asImageBitmap(),
+                        srcOffset = androidx.compose.ui.unit.IntOffset(srcX, srcY),
+                        srcSize = androidx.compose.ui.unit.IntSize(srcWidth, srcHeight),
+                        dstSize = androidx.compose.ui.unit.IntSize(
+                            size.width.toInt(), size.height.toInt()
+                        ),
+                        colorFilter = colorFilter
                     )
                 }
             }
