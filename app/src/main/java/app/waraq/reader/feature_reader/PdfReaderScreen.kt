@@ -57,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,6 +83,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -1261,6 +1264,9 @@ private fun PdfPage(
                 loupeFactor = loupeFactor,
                 diameterPx = diameterPx
             )
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Ltr
+            ) {
             androidx.compose.foundation.Canvas(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1288,6 +1294,7 @@ private fun PdfPage(
                     ),
                     colorFilter = colorFilter
                 )
+            }
             }
         }
     }
