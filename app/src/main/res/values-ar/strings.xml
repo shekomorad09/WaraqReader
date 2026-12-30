@@ -176,11 +176,14 @@
     <string name="column_right">العمود الأيمن</string>
     <string name="column_left">العمود الأيسر</string>
     <string name="column_off">إيقاف</string>
-    <string name="smart_trim">قص ذكي للهوامش</string>
     <string name="reading_pace">إيقاع القراءة</string>
     <string name="pace_today">%1$d صفحة اليوم</string>
     <string name="pace_average">نحو %1$d ثانية للصفحة</string>
     <string name="pace_remaining">نحو %1$d دقيقة متبقية في هذا الكتاب</string>
     <string name="pace_none">اقرأ بضع صفحات ليظهر إيقاعك</string>
     <string name="table_stats_full">الأدنى %1$s · الأعلى %2$s · المجموع %3$s · المتوسط %4$s · العدد %5$d</string>
+    <string name="pdf_autocrop_desc">قصّ الحواف الفارغة حتى يملأ النص مساحة أكبر من الشاشة</string>
+    <string name="loupe_factor">قوة العدسة المكبّرة</string>
+    <string name="table_stats_filtered">مفلتر: %1$d من %2$d صفوف</string>
+    <string name="export_csv_file">حفظ ملف CSV</string>
 </resources>

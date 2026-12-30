@@ -290,13 +290,78 @@ object PdfRenderSizing {
 
 object PdfLoupe {
     const val LOUPE_SCALE = 2.5f
+    val FACTORS = listOf(2f, 2.5f, 3f)
+
+    data class Center(val x: Float, val y: Float)
+    data class SourceRect(val x: Int, val y: Int, val width: Int, val height: Int)
 
     /**
-     * Translation for the magnified copy inside the loupe circle so the
-     * point under the finger sits at the circle centre. [touchX]/[touchY]
-     * are in base-page coordinates; the loupe shows the page at
-     * [LOUPE_SCALE] relative to the current on-screen page size.
+     * Centre of the loupe overlay in viewport coordinates (v4.2: the
+     * loupe lives OUTSIDE the page graphicsLayer, so its diameter and
+     * gold border never scale with the page). The loupe floats above
+     * the finger; near the top edge it flips below the finger, and the
+     * centre is always clamped so the circle never leaves the screen.
      */
+    fun loupeOverlayCenter(
+        touchViewportX: Float,
+        touchViewportY: Float,
+        diameterPx: Float,
+        viewportW: Float,
+        viewportH: Float
+    ): Center {
+        val radius = diameterPx / 2f
+        val x = touchViewportX.coerceIn(
+            radius, (viewportW - radius).coerceAtLeast(radius)
+        )
+        val desiredY = if (touchViewportY < diameterPx * 1.15f) {
+            touchViewportY + diameterPx * 0.65f // flip below the finger
+        } else {
+            touchViewportY - diameterPx * 0.65f // above the finger
+        }
+        val y = desiredY.coerceIn(
+            radius, (viewportH - radius).coerceAtLeast(radius)
+        )
+        return Center(x, y)
+    }
+
+    /**
+     * Source rectangle inside the page bitmap shown by the loupe.
+     * [loupeFactor] is magnification relative to the fit-size page
+     * ([baseW]x[baseH]), so the rectangle is deliberately independent
+     * of [pageScale]: the loupe shows exactly [loupeFactor]x whether
+     * the page itself sits at 1x, 2x or 3.5x. [touchPageX]/[touchPageY]
+     * are in base-page coordinates.
+     */
+    fun loupeSourceRect(
+        touchPageX: Float,
+        touchPageY: Float,
+        bitmapW: Int,
+        bitmapH: Int,
+        baseW: Float,
+        baseH: Float,
+        pageScale: Float,
+        loupeFactor: Float,
+        diameterPx: Float
+    ): SourceRect {
+        val safeBitmapW = bitmapW.coerceAtLeast(1)
+        val safeBitmapH = bitmapH.coerceAtLeast(1)
+        val factor = loupeFactor.coerceAtLeast(0.1f)
+        // pageScale is intentionally unused: see KDoc above.
+        val srcWidth = (safeBitmapW * diameterPx / (baseW.coerceAtLeast(1f) * factor))
+            .toInt().coerceIn(1, safeBitmapW)
+        val srcHeight = (safeBitmapH * diameterPx / (baseH.coerceAtLeast(1f) * factor))
+            .toInt().coerceIn(1, safeBitmapH)
+        val centerX = (touchPageX / baseW.coerceAtLeast(1f) * safeBitmapW).toInt()
+        val centerY = (touchPageY / baseH.coerceAtLeast(1f) * safeBitmapH).toInt()
+        return SourceRect(
+            x = (centerX - srcWidth / 2).coerceIn(0, safeBitmapW - srcWidth),
+            y = (centerY - srcHeight / 2).coerceIn(0, safeBitmapH - srcHeight),
+            width = srcWidth,
+            height = srcHeight
+        )
+    }
+
+    /** Kept for compatibility: translation of the magnified copy. */
     fun loupeTranslation(
         touchX: Float,
         touchY: Float,

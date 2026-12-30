@@ -176,11 +176,14 @@
     <string name="column_right">Right column</string>
     <string name="column_left">Left column</string>
     <string name="column_off">Off</string>
-    <string name="smart_trim">Smart trim</string>
     <string name="reading_pace">Reading pace</string>
     <string name="pace_today">%1$d pages today</string>
     <string name="pace_average">About %1$d s per page</string>
     <string name="pace_remaining">About %1$d min left in this book</string>
     <string name="pace_none">Read a few pages to see your pace</string>
     <string name="table_stats_full">Min %1$s · Max %2$s · Sum %3$s · Avg %4$s · Count %5$d</string>
+    <string name="pdf_autocrop_desc">Trim blank borders so the text fills more of the screen</string>
+    <string name="loupe_factor">Magnifier strength</string>
+    <string name="table_stats_filtered">Filtered: %1$d of %2$d rows</string>
+    <string name="export_csv_file">Save CSV file</string>
 </resources>

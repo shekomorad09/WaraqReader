@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -43,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -87,7 +90,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
 import app.waraq.reader.core.search.SearchHit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,7 +129,8 @@ fun PdfReaderScreen(
         { _, _, _, _ -> },
     onSearchText: (String) -> List<SearchHit> = { emptyList() },
     previewLoupe: Boolean = false,
-    previewFilmstrip: Boolean = false
+    previewFilmstrip: Boolean = false,
+    previewLoupeYFraction: Float = 0.30f
 ) {
     val context = LocalContext.current
     var immersive by remember(uri) { mutableStateOf(!forceToolbarVisible) }
@@ -142,6 +148,7 @@ fun PdfReaderScreen(
     var fitSignal by remember { mutableStateOf(0) }
     var showFilmstrip by remember { mutableStateOf(previewFilmstrip) }
     var columnSnap by remember { mutableStateOf(PdfColumnSnap.OFF) }
+    var loupeFactor by remember { mutableFloatStateOf(PdfLoupe.LOUPE_SCALE) }
     val scope = rememberCoroutineScope()
     val paceStore = remember(context) { ReadingPaceStore(context) }
     var pageEnteredAt by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -224,6 +231,8 @@ fun PdfReaderScreen(
                     columnSnap = if (page == currentPage) columnSnap
                     else PdfColumnSnap.OFF,
                     previewLoupe = previewLoupe && page == currentPage,
+                    previewLoupeYFraction = previewLoupeYFraction,
+                    loupeFactor = loupeFactor,
                     onTransformChange = { newScale, _, newOffsetY ->
                         if (page == currentPage) {
                             currentScale = newScale
@@ -257,12 +266,17 @@ fun PdfReaderScreen(
             exit = fadeOut() + slideOutVertically { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                        MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
                     )
+                    .statusBarsPadding()
+            ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -289,6 +303,11 @@ fun PdfReaderScreen(
                         .clickable { showFilmstrip = !showFilmstrip }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
+            }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            )
             }
         }
 
@@ -413,6 +432,32 @@ fun PdfReaderScreen(
             }
         }
 
+        // v4.2 reading-progress hairline: always visible, even in
+        // immersive mode — 2dp, gold on a 12% track, no text/buttons.
+        if (pageCount > 0) {
+            val dark = isSystemInDarkTheme()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(
+                        (if (dark) androidx.compose.ui.graphics.Color(0xFFF6F0E1)
+                        else androidx.compose.ui.graphics.Color(0xFF1E2829))
+                            .copy(alpha = 0.12f)
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(
+                            (currentPage + 1f) / pageCount.coerceAtLeast(1)
+                        )
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.secondary)
+                )
+            }
+        }
+
         peekPage?.let { peek ->
             ReferencePeekCard(
                 session = session,
@@ -516,20 +561,38 @@ fun PdfReaderScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Switch(checked = autoCrop, onCheckedChange = { autoCrop = it })
-                        Text(
-                            text = stringResource(R.string.pdf_autocrop),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.pdf_autocrop),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = stringResource(R.string.pdf_autocrop_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
+                    Text(
+                        text = stringResource(R.string.loupe_factor),
+                        style = MaterialTheme.typography.titleSmall
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = autoCrop,
-                            onClick = { autoCrop = !autoCrop },
-                            label = { Text(stringResource(R.string.smart_trim)) }
-                        )
+                        PdfLoupe.FACTORS.forEach { factor ->
+                            FilterChip(
+                                selected = loupeFactor == factor,
+                                onClick = { loupeFactor = factor },
+                                label = {
+                                    Text(
+                                        "\u2066" + factor.toString()
+                                            .removeSuffix(".0") + "×\u2069"
+                                    )
+                                }
+                            )
+                        }
                     }
                     Text(
                         text = stringResource(R.string.column_snap),
@@ -830,7 +893,9 @@ private fun PdfPage(
     fitSignal: Int = 0,
     onTransformChange: (Float, Float, Float) -> Unit = { _, _, _ -> },
     columnSnap: PdfColumnSnap = PdfColumnSnap.OFF,
-    previewLoupe: Boolean = false
+    previewLoupe: Boolean = false,
+    previewLoupeYFraction: Float = 0.30f,
+    loupeFactor: Float = PdfLoupe.LOUPE_SCALE
 ) {
     // Fast first paint at low resolution, then the full render replaces it.
     val bitmapState = produceState<Bitmap?>(initialValue = previewBitmap, session, pageIndex) {
@@ -900,7 +965,7 @@ private fun PdfPage(
         var dragCurrent by remember { mutableStateOf<Offset?>(null) }
         var loupeAt by remember(pageIndex, previewLoupe) {
             mutableStateOf(
-                if (previewLoupe) Offset(baseWidth * 0.5f, baseHeight * 0.30f)
+                if (previewLoupe) Offset(baseWidth * 0.5f, baseHeight * previewLoupeYFraction)
                 else null
             )
         }
@@ -954,6 +1019,7 @@ private fun PdfPage(
             if (sharper != null) hiResBitmap = sharper
         }
 
+        val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
         val colorFilter = pageFilter.matrix()?.let {
             ColorFilter.colorMatrix(ComposeColorMatrix(it))
         }
@@ -1140,7 +1206,177 @@ private fun PdfPage(
                 )
         ) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = imageBitmap,
+                contentDescription = stringResource(
+                    R.string.page_of, pageIndex + 1, pageCount
+                ),
+                contentScale = ContentScale.FillBounds,
+                colorFilter = colorFilter,
+                modifier = Modifier.fillMaxSize()
+            )
+            val start = dragStart
+                                    val current = dragCurrent
+                                    if (start != null && current != null &&
+                                        containerSize.width > 0
+                                    ) {
+                                        onCrop(
+                                            start.x / containerSize.width,
+                                            start.y / containerSize.height,
+                                            current.x / containerSize.width,
+                                            current.y / containerSize.height,
+                                            bitmap
+                                        )
+                                    }
+                                    dragStart = null
+                                    dragCurrent = null
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier
+                            .pointerInput(pageIndex, baseWidth, baseHeight) {
+                                // Unified gesture handler (v4 root fix):
+                                // at scale <= 1.02 single-finger drags are
+                                // NOT consumed, so HorizontalPager flips
+                                // from anywhere on the page; pinch always
+                                // zooms; while zoomed, pan is free and
+                                // dragging past a clamped edge hands off
+                                // to the neighbouring page.
+                                awaitPointerEventScope {
+                                    var overscrollX = 0f
+                                    var handedOff = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(
+                                            PointerEventPass.Main
+                                        )
+                                        val pressed = event.changes
+                                            .filter { it.pressed }
+                                        if (pressed.isEmpty()) {
+                                            overscrollX = 0f
+                                            handedOff = false
+                                            continue
+                                        }
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val isPinch = pressed.size >= 2
+                                        if (!isPinch &&
+                                            !PdfGestureArbitration.canPan(scale)
+                                        ) {
+                                            // Fit scale: leave the drag to
+                                            // the pager, consume nothing.
+                                            continue
+                                        }
+                                        if (zoomChange == 1f &&
+                                            panChange == Offset.Zero
+                                        ) {
+                                            continue
+                                        }
+                                        val centroid = event.calculateCentroid()
+                                        // Pinch focal point: keep the page
+                                        // point under the fingers fixed.
+                                        val focalX = if (isPinch) {
+                                            val ratio = PdfViewport
+                                                .clampScale(scale * zoomChange) /
+                                                scale
+                                            val cx = centroid.x - baseWidth / 2f
+                                            cx - (cx - offsetX) * ratio - offsetX
+                                        } else {
+                                            0f
+                                        }
+                                        val focalY = if (isPinch) {
+                                            val ratio = PdfViewport
+                                                .clampScale(scale * zoomChange) /
+                                                scale
+                                            val cy = centroid.y - baseHeight / 2f
+                                            cy - (cy - offsetY) * ratio - offsetY
+                                        } else {
+                                            0f
+                                        }
+                                        val (newScale, newX, newY) =
+                                            PdfViewport.applyGesture(
+                                                scale = scale,
+                                                offsetX = offsetX,
+                                                offsetY = offsetY,
+                                                zoomChange = zoomChange,
+                                                panChangeX = panChange.x + focalX,
+                                                panChangeY = panChange.y + focalY,
+                                                baseWidth = baseWidth,
+                                                baseHeight = baseHeight,
+                                                viewportWidth = viewportW,
+                                                viewportHeight = viewportH
+                                            )
+                                        if (!isPinch &&
+                                            PdfGestureArbitration.canPan(scale)
+                                        ) {
+                                            // Drag distance the clamp ate:
+                                            // accumulate toward edge handoff.
+                                            val eatenX =
+                                                (offsetX + panChange.x) - newX
+                                            overscrollX =
+                                                if (eatenX == 0f) 0f
+                                                else overscrollX + eatenX
+                                            val delta =
+                                                PdfGestureArbitration
+                                                    .edgeHandoffDelta(
+                                                        overscrollX,
+                                                        pageIndex,
+                                                        pageCount
+                                                    )
+                                            if (delta != 0 && !handedOff) {
+                                                handedOff = true
+                                                overscrollX = 0f
+                                                onEdgeHandoff(delta)
+                                            }
+                                        }
+                                        scale = newScale
+                                        offsetX = newX
+                                        offsetY = newY
+                                        event.changes.forEach { change ->
+                                            if (change.positionChanged()) {
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .pointerInput(pageIndex, baseWidth, baseHeight) {
+                                detectTapGestures(
+                                    // Smart Loupe arbitration: a long
+                                    // press shows the 2.5x loupe and
+                                    // consumes nothing else; releasing
+                                    // hides it. Tap/double-tap/pan/pinch
+                                    // keep their v4 behaviour because
+                                    // the loupe only appears after the
+                                    // long-press timeout and never
+                                    // changes page scale or offset.
+                                    onPress = {
+                                        tryAwaitRelease()
+                                        loupeAt = null
+                                    },
+                                    onLongPress = { press -> loupeAt = press },
+                                    onTap = { onTap() },
+                                    onDoubleTap = { tap ->
+                                        val (newScale, newX, newY) =
+                                            PdfGestureArbitration.doubleTapZoom(
+                                                scale = scale,
+                                                tapX = tap.x,
+                                                tapY = tap.y,
+                                                baseWidth = baseWidth,
+                                                baseHeight = baseHeight,
+                                                viewportWidth = viewportW,
+                                                viewportHeight = viewportH
+                                            )
+                                        scale = newScale
+                                        offsetX = newX
+                                        offsetY = newY
+                                    }
+                                )
+                            }
+                    }
+                )
+        ) {
+            Image(
+                bitmap = imageBitmap,
                 contentDescription = stringResource(
                     R.string.page_of, pageIndex + 1, pageCount
                 ),
@@ -1210,6 +1446,60 @@ private fun PdfPage(
                         .background(
                             MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
                         )
+                )
+            }
+        }
+        // v4.2: Smart Loupe in a separate overlay OUTSIDE the page
+        // graphicsLayer — fixed 150dp diameter and 2dp gold border at
+        // any page zoom, clamped to the screen, flipping below the
+        // finger near the top edge.
+        loupeAt?.let { touch ->
+            val diameterPx = with(density) { 150.dp.toPx() }
+            val pageLeft = (viewportW - baseWidth) / 2f
+            val pageTop = (viewportH - baseHeight) / 2f
+            val touchViewportX = pageLeft + baseWidth / 2f + offsetX +
+                (touch.x - baseWidth / 2f) * scale
+            val touchViewportY = pageTop + baseHeight / 2f + offsetY +
+                (touch.y - baseHeight / 2f) * scale
+            val center = PdfLoupe.loupeOverlayCenter(
+                touchViewportX, touchViewportY, diameterPx, viewportW, viewportH
+            )
+            val src = PdfLoupe.loupeSourceRect(
+                touchPageX = touch.x,
+                touchPageY = touch.y,
+                bitmapW = bitmap.width,
+                bitmapH = bitmap.height,
+                baseW = baseWidth,
+                baseH = baseHeight,
+                pageScale = scale,
+                loupeFactor = loupeFactor,
+                diameterPx = diameterPx
+            )
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (center.x - diameterPx / 2f).roundToInt(),
+                            (center.y - diameterPx / 2f).roundToInt()
+                        )
+                    }
+                    .size(150.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.secondary,
+                        shape = CircleShape
+                    )
+            ) {
+                drawImage(
+                    image = imageBitmap,
+                    srcOffset = androidx.compose.ui.unit.IntOffset(src.x, src.y),
+                    srcSize = androidx.compose.ui.unit.IntSize(src.width, src.height),
+                    dstSize = androidx.compose.ui.unit.IntSize(
+                        size.width.toInt(), size.height.toInt()
+                    ),
+                    colorFilter = colorFilter
                 )
             }
         }
@@ -1366,8 +1656,16 @@ private fun FilmstripScrubber(
                             return@produceState
                         }
                         val active = session ?: return@produceState
-                        value = withContext(Dispatchers.IO) {
-                            runCatching { active.renderThumbnail(page) }.getOrNull()
+                        try {
+                            val rendered = withContext(Dispatchers.IO) {
+                                runCatching { active.renderThumbnail(page) }
+                                    .getOrNull()
+                            }
+                            // Never assign a thumbnail for a page that
+                            // already scrolled away (v4.2).
+                            if (isActive) value = rendered
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         }
                     }
                     Column(
@@ -1394,7 +1692,7 @@ private fun FilmstripScrubber(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (thumb != null) {
+                            if (thumb != null && !thumb.isRecycled) {
                                 Image(
                                     bitmap = thumb.asImageBitmap(),
                                     contentDescription = stringResource(

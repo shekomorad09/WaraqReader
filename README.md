@@ -1,4 +1,4 @@
-# WaraqReader — ورق (v4.1)
+# WaraqReader — ورق (v4.2)
 
 A feather-light, read-only file reader for Android (Kotlin + Jetpack Compose + Material 3),
 Arabic (RTL) first-class alongside English (LTR), minSdk 28 (Galaxy M30s / Android 9).
@@ -14,7 +14,9 @@ Every user-facing string lives in `strings.xml` / `values-ar/strings.xml`.
   at higher resolution when zoom settles, capped at 2000×2800 px with one
   unified scale factor so long pages never stretch) — no tile overlay.
   Immersive mode hides every bar including zoom/navigation. Smart Loupe
-  (long-press 2.5× magnifier), filmstrip scrubber from the page indicator,
+  (long-press magnifier in a screen-clamped overlay outside the page layer,
+  2×/2.5×/3× strength, fixed diameter at any zoom), reading-progress
+  hairline visible even in immersive mode, filmstrip scrubber,
   column snap, Smart Trim, local reading pace, warm/night/high-contrast
   filters, reference peek, deep resume (page + scale + offset).
 - **DOCX / PPTX / XLSX / EPUB** — lightweight `ZipInputStream` + `XmlPullParser`
@@ -35,7 +37,11 @@ Every user-facing string lives in `strings.xml` / `values-ar/strings.xml`.
   option. The grid virtualizes 10,000+ rows. v4.1 adds smart RTL/LTR from
   content, optional first-column pin (capped at 38% width), quick-filter
   chips, min/max statistics from the header Σ, vertical record view on
-  long-press with copy/share-as-image, and a pinned comparison row.
+  long-press with copy/share-as-image, and a pinned comparison row. v4.2:
+  statistics always reflect the filtered rows (with a filtered-count label),
+  Σ only on numeric columns, large-sheet work off the main thread with
+  150ms search debounce, stable row identity, and save-filtered-CSV via
+  the Storage Access Framework (still zero permissions).
 
 ## Opening files & continue reading
 

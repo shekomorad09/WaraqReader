@@ -22,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -613,6 +615,122 @@ class ScreenshotTest {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun pdfLoupe1xAr() {
+        capture("pdf_loupe_1x_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 1f,
+                previewLoupe = true
+            )
+        }
+    }
+
+    @Test
+    fun pdfLoupe2xEdgeAr() {
+        capture("pdf_loupe_2x_edge_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 2f,
+                previewLoupe = true,
+                previewLoupeYFraction = 0.04f
+            )
+        }
+    }
+
+    @Test
+    fun pdfImmersiveProgressAr() {
+        capture("pdf_immersive_progress_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                initialPage = 89,
+                forceToolbarVisible = false,
+                initialScale = 1f
+            )
+        }
+    }
+
+    @Test
+    fun tablesFilteredStatsAr() {
+        capture("tables_filtered_stats_ar") {
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                TableResultCard(
+                    title = "ميزانية-المشروع.xlsx",
+                    sheets = listOf(SheetData("المبيعات", v41Rows)),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true,
+                    initialQuery = "متاح",
+                    initialStatsColumn = 3
+                )
+            }
+        }
+    }
+
+    @Test
+    fun appIconMonochromeAr() {
+        capture("app_icon_monochrome_ar") {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Text("أيقونة أحادية مفرّغة", fontSize = 26.sp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .background(Color(0xFF1E2829)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(
+                            R.drawable.ic_launcher_monochrome
+                        ),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(Color(0xFFF6F0E1)),
+                        modifier = Modifier.size(260.dp)
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .background(Color(0xFFF6F0E1)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(
+                            R.drawable.ic_launcher_monochrome
+                        ),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(Color(0xFF1E2829)),
+                        modifier = Modifier.size(260.dp)
+                    )
                 }
             }
         }

@@ -81,6 +81,13 @@ object TableExport {
         }
 }
 
+/**
+ * A body row with its stable identity (v4.2): [originalId] is the row's
+ * index in the sheet body, preserved through search, quick filter and
+ * sorting so Compose keys never confuse rows after a reorder.
+ */
+data class IndexedRow(val originalId: Int, val cells: List<String>)
+
 /** One worksheet of a spreadsheet file, with its real sheet name. */
 data class SheetData(val name: String, val rows: List<List<String>>)
 
@@ -92,12 +99,22 @@ data class SheetData(val name: String, val rows: List<List<String>>)
 object TableGridLogic {
 
     /** Body rows (header excluded) matching [query] in any cell. */
-    fun filterRows(rows: List<List<String>>, query: String): List<List<String>> {
-        if (rows.size <= 1) return emptyList()
+    fun filterRows(rows: List<List<String>>, query: String): List<List<String>> =
+        filterIndexedRows(indexedBody(rows), query).map { it.cells }
+
+    /** Body rows wrapped with stable [IndexedRow.originalId] identity. */
+    fun indexedBody(rows: List<List<String>>): List<IndexedRow> =
+        rows.drop(1).mapIndexed { index, cells -> IndexedRow(index, cells) }
+
+    /** Indexed body rows matching [query] in any cell; ids preserved. */
+    fun filterIndexedRows(
+        body: List<IndexedRow>,
+        query: String
+    ): List<IndexedRow> {
         val needle = query.trim()
-        if (needle.isEmpty()) return rows.drop(1)
-        return rows.drop(1).filter { row ->
-            row.any { it.contains(needle, ignoreCase = true) }
+        if (needle.isEmpty()) return body
+        return body.filter { row ->
+            row.cells.any { it.contains(needle, ignoreCase = true) }
         }
     }
 
@@ -111,8 +128,19 @@ object TableGridLogic {
         body: List<List<String>>,
         column: Int,
         ascending: Boolean
-    ): List<List<String>> {
-        if (body.size <= 1 || column < 0) return body
+    ): List<List<String>> = sortIndexedRows(
+        body.mapIndexed { index, cells -> IndexedRow(index, cells) },
+        column, ascending
+    ).map { it.cells }
+
+    /** [sortRows] preserving [IndexedRow.originalId] identity. */
+    fun sortIndexedRows(
+        indexed: List<IndexedRow>,
+        column: Int,
+        ascending: Boolean
+    ): List<IndexedRow> {
+        val body = indexed.map { it.cells }
+        if (body.size <= 1 || column < 0) return indexed
         val values = body.map { it.getOrElse(column) { "" }.trim() }
         val numeric = values.filter { it.isNotEmpty() }
             .all { parseNumber(it) != null } &&
@@ -132,16 +160,16 @@ object TableGridLogic {
                 else -> av.lowercase().compareTo(bv.lowercase())
             }
         }
-        val sorted = body.sortedWith(comparator)
+        val sorted = indexed.sortedWith { a, b -> comparator.compare(a.cells, b.cells) }
         return if (ascending) {
             sorted
         } else {
             // Reverse the non-blank block only, blanks stay at the end.
             val nonBlank = sorted.filter {
-                it.getOrElse(column) { "" }.isNotBlank()
+                it.cells.getOrElse(column) { "" }.isNotBlank()
             }
             val blanks = sorted.filter {
-                it.getOrElse(column) { "" }.isBlank()
+                it.cells.getOrElse(column) { "" }.isBlank()
             }
             nonBlank.reversed() + blanks
         }
@@ -261,14 +289,36 @@ object TableGridLogic {
     }
 
     /**
+     * Columns that are fully numeric (every non-blank body cell parses
+     * as a number, Arabic-Indic digits included), computed once per
+     * sheet so the Sigma stats affordance only appears where it works.
+     */
+    fun numericColumns(rows: List<List<String>>): Set<Int> {
+        if (rows.size <= 1) return emptySet()
+        val width = rows.maxOf { it.size }
+        return (0 until width).filter { column ->
+            val values = rows.drop(1)
+                .map { it.getOrElse(column) { "" }.trim() }
+                .filter { it.isNotEmpty() }
+            values.isNotEmpty() && values.all { parseNumber(it) != null }
+        }.toSet()
+    }
+
+    /**
      * Quick-filter candidates: the first text column holding 2..12
      * distinct repeated values, or null. Returns column to values.
+     * Only the first [sampleLimit] body rows are inspected (v4.2), so
+     * opening a huge sheet never scans every row on the UI thread.
      */
-    fun quickFilterColumn(rows: List<List<String>>): Pair<Int, List<String>>? {
+    fun quickFilterColumn(
+        rows: List<List<String>>,
+        sampleLimit: Int = 1000
+    ): Pair<Int, List<String>>? {
         if (rows.size < 3) return null
         val width = rows.maxOf { it.size }
+        val sample = rows.drop(1).take(sampleLimit.coerceAtLeast(1))
         for (column in 0 until width) {
-            val values = rows.drop(1).map { it.getOrElse(column) { "" }.trim() }
+            val values = sample.map { it.getOrElse(column) { "" }.trim() }
                 .filter { it.isNotEmpty() }
             if (values.isEmpty()) continue
             if (values.all { parseNumber(it) != null }) continue

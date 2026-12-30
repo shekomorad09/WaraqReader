@@ -32,12 +32,17 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -61,9 +67,13 @@ import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.feature_library.EmptyShelf
 import app.waraq.reader.feature_library.RecentRow
+import app.waraq.reader.feature_tables.IndexedRow
 import app.waraq.reader.feature_tables.SheetData
 import app.waraq.reader.feature_tables.TableExport
 import app.waraq.reader.feature_tables.TableGridLogic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 enum class TableExportFormat { TEXT, MARKDOWN, CSV, TSV }
 
@@ -214,29 +224,109 @@ fun TableResultCard(
     val autoRtl = remember(rows) { TableGridLogic.isArabicSheet(rows) }
     var rtlOverride by remember(sheet) { mutableStateOf<Boolean?>(null) }
     val tableRtl = rtlOverride ?: autoRtl
-    val quickFilter = remember(rows) { TableGridLogic.quickFilterColumn(rows) }
     var quickValue by remember(sheet) { mutableStateOf<String?>(null) }
 
-    val filteredBody = remember(rows, query, quickFilter, quickValue) {
-        val searched = TableGridLogic.filterRows(rows, query)
+    // v4.2: heavy table work off the Main thread (produceState +
+    // Dispatchers.Default), 150ms search debounce, bounded sampling.
+    var debouncedQuery by remember(sheet) { mutableStateOf(initialQuery) }
+    LaunchedEffect(query) {
+        delay(150)
+        debouncedQuery = query
+    }
+    val numericColumnsState = produceState<Set<Int>>(
+        if (rows.size <= 2000) TableGridLogic.numericColumns(rows)
+        else emptySet(), rows
+    ) {
+        value = withContext(Dispatchers.Default) {
+            TableGridLogic.numericColumns(rows)
+        }
+    }
+    val numericColumns = numericColumnsState.value
+    val quickFilterState =
+        produceState<Pair<Int, List<String>>?>(
+            if (rows.size <= 2000) TableGridLogic.quickFilterColumn(rows)
+            else null, rows
+        ) {
+            value = withContext(Dispatchers.Default) {
+                TableGridLogic.quickFilterColumn(rows, sampleLimit = 1000)
+            }
+        }
+    val quickFilter = quickFilterState.value
+    var processing by remember(sheet) { mutableStateOf(false) }
+    fun computeVisible(): List<IndexedRow> {
+        val searched = TableGridLogic.filterIndexedRows(
+            TableGridLogic.indexedBody(rows), debouncedQuery
+        )
         val value = quickValue
         val column = quickFilter?.first
-        if (value != null && column != null) {
-            searched.filter { it.getOrElse(column) { "" }.trim() == value }
+        val filtered = if (value != null && column != null) {
+            searched.filter {
+                it.cells.getOrElse(column) { "" }.trim() == value
+            }
         } else {
             searched
         }
-    }
-    val visibleBody = remember(filteredBody, sortColumn, sortAscending) {
-        if (sortColumn >= 0) {
-            TableGridLogic.sortRows(filteredBody, sortColumn, sortAscending)
+        return if (sortColumn >= 0) {
+            TableGridLogic.sortIndexedRows(filtered, sortColumn, sortAscending)
         } else {
-            filteredBody
+            filtered
         }
     }
-    val stats = remember(rows, statsColumn) {
-        if (statsColumn >= 0) TableGridLogic.columnStats(rows, statsColumn)
-        else null
+    val visibleState = produceState<List<IndexedRow>>(
+        initialValue = if (rows.size <= 2000) computeVisible()
+        else emptyList(),
+        rows, debouncedQuery, quickFilter, quickValue, sortColumn, sortAscending
+    ) {
+        if (rows.size > 2000) processing = true
+        value = withContext(Dispatchers.Default) { computeVisible() }
+        processing = false
+    }
+    val visibleIndexed = visibleState.value
+    val visibleBody = visibleIndexed.map { it.cells }
+    // v4.2 P0-2: statistics always reflect the filtered rows on
+    // screen, never the whole sheet; hidden when nothing is visible.
+    val statsState = produceState<TableGridLogic.ColumnStats?>(
+        if (statsColumn >= 0 && visibleIndexed.isNotEmpty() &&
+            rows.size <= 2000
+        ) {
+            TableGridLogic.columnStats(listOf(header) + visibleBody, statsColumn)
+        } else {
+            null
+        },
+        visibleIndexed, statsColumn
+    ) {
+        value = if (statsColumn >= 0 && visibleIndexed.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                TableGridLogic.columnStats(
+                    listOf(header) + visibleBody, statsColumn
+                )
+            }
+        } else {
+            null
+        }
+    }
+    val stats = statsState.value
+    val context = LocalContext.current
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val csv = TableExport.toCsv(
+                if (exportFiltered &&
+                    (query.isNotBlank() || quickValue != null) &&
+                    rows.isNotEmpty()
+                ) {
+                    listOf(rows.first()) + visibleBody
+                } else {
+                    rows
+                }
+            )
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(csv.toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
     }
     val exportRows = remember(rows, visibleBody, exportFiltered, query, quickValue) {
         if (exportFiltered && (query.isNotBlank() || quickValue != null) &&
@@ -352,6 +442,12 @@ fun TableResultCard(
                     }
                 }
             }
+            if (processing && rows.size > 2000) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp)
+                )
+            }
             stats?.let { columnStats ->
                 Spacer(Modifier.height(8.dp))
                 Surface(
@@ -359,6 +455,11 @@ fun TableResultCard(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = 12.dp, vertical = 8.dp
+                        )
+                    ) {
                     Text(
                         text = stringResource(
                             R.string.table_stats_full,
@@ -369,15 +470,27 @@ fun TableResultCard(
                             columnStats.count
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
+                    if (query.isNotBlank() || quickValue != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.table_stats_filtered,
+                                visibleBody.size,
+                                (rows.size - 1).coerceAtLeast(0)
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
             TableGrid(
                 header = header,
-                body = visibleBody,
+                body = visibleIndexed,
+                numericColumns = numericColumns,
                 sortColumn = sortColumn,
                 sortAscending = sortAscending,
                 pinFirstColumn = pinFirstColumn,
@@ -436,6 +549,13 @@ fun TableResultCard(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.share_table))
                 }
+                OutlinedButton(
+                    onClick = {
+                        val base = title.substringBeforeLast('.')
+                            .ifBlank { "waraq-table" }
+                        saveCsvLauncher.launch("$base.csv")
+                    }
+                ) { Text(stringResource(R.string.export_csv_file)) }
             }
         }
     }
@@ -618,7 +738,8 @@ fun TableResultCard(
 @Composable
 fun TableGrid(
     header: List<String>,
-    body: List<List<String>>,
+    body: List<IndexedRow>,
+    numericColumns: Set<Int> = emptySet(),
     sortColumn: Int,
     sortAscending: Boolean,
     onHeaderClick: (Int) -> Unit,
@@ -633,9 +754,11 @@ fun TableGrid(
     onRowLongPress: (Int) -> Unit = {}
 ) {
     if (header.isEmpty() && body.isEmpty()) return
-    val width = maxOf(header.size, body.maxOfOrNull { it.size } ?: 0)
+    val width = maxOf(header.size, body.maxOfOrNull { it.cells.size } ?: 0)
     val widths = remember(header, body) {
-        TableGridLogic.columnWidthsDp(listOf(header) + body.take(200))
+        TableGridLogic.columnWidthsDp(
+            listOf(header) + body.take(200).map { it.cells }
+        )
             .map { it.dp }
             .ifEmpty { List(width) { 104.dp } }
     }
@@ -667,6 +790,7 @@ fun TableGrid(
                             ascending = sortAscending,
                             onClick = { onHeaderClick(0) },
                             onStatsClick = { onStatsClick(0) },
+                            isNumeric = 0 in numericColumns,
                             dividerEnd = true
                         )
                     }
@@ -679,7 +803,8 @@ fun TableGrid(
                                 sorted = sortColumn == column,
                                 ascending = sortAscending,
                                 onClick = { onHeaderClick(column) },
-                                onStatsClick = { onStatsClick(column) }
+                                onStatsClick = { onStatsClick(column) },
+                                isNumeric = column in numericColumns
                             )
                         }
                     }
@@ -738,8 +863,9 @@ fun TableGrid(
                 ) {
                     itemsIndexed(
                         items = body,
-                        key = { index, _ -> index }
-                    ) { rowIndex, row ->
+                        key = { _, item -> item.originalId }
+                    ) { rowIndex, indexedRow ->
+                        val row = indexedRow.cells
                         Row(
                             modifier = Modifier.background(
                                 if (rowIndex % 2 == 0) {
@@ -789,7 +915,8 @@ private fun HeaderCell(
     ascending: Boolean,
     onClick: () -> Unit,
     onStatsClick: () -> Unit = {},
-    dividerEnd: Boolean = false
+    dividerEnd: Boolean = false,
+    isNumeric: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -819,7 +946,7 @@ private fun HeaderCell(
                 .clickable(onClick = onClick)
                 .padding(vertical = 3.dp)
         )
-        Text(
+        if (isNumeric) Text(
             text = "Σ",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
