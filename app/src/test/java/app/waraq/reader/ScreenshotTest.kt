@@ -22,7 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -704,7 +704,7 @@ class ScreenshotTest {
                     Modifier
                         .fillMaxWidth()
                         .height(300.dp)
-                        .background(Color(0xFF1E2829)),
+                        .background(ComposeColor(0xFF1E2829)),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
                     Image(
@@ -712,7 +712,7 @@ class ScreenshotTest {
                             R.drawable.ic_launcher_monochrome
                         ),
                         contentDescription = null,
-                        colorFilter = ColorFilter.tint(Color(0xFFF6F0E1)),
+                        colorFilter = ColorFilter.tint(ComposeColor(0xFFF6F0E1)),
                         modifier = Modifier.size(260.dp)
                     )
                 }
@@ -720,7 +720,7 @@ class ScreenshotTest {
                     Modifier
                         .fillMaxWidth()
                         .height(300.dp)
-                        .background(Color(0xFFF6F0E1)),
+                        .background(ComposeColor(0xFFF6F0E1)),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
                     Image(
@@ -728,7 +728,7 @@ class ScreenshotTest {
                             R.drawable.ic_launcher_monochrome
                         ),
                         contentDescription = null,
-                        colorFilter = ColorFilter.tint(Color(0xFF1E2829)),
+                        colorFilter = ColorFilter.tint(ComposeColor(0xFF1E2829)),
                         modifier = Modifier.size(260.dp)
                     )
                 }
