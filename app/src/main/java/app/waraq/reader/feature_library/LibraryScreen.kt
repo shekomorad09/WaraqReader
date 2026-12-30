@@ -3,6 +3,8 @@ package app.waraq.reader.feature_library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +64,7 @@ fun LibraryFilter.matches(recent: RecentFile): Boolean = when (this) {
     LibraryFilter.BOOKS -> recent.kind.isBook
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     recents: List<RecentFile>,
@@ -107,6 +110,16 @@ fun LibraryScreen(
                 }
                 }
             }
+            item {
+                // Coach bubble lives in the flow, far from every file card:
+                // it can never cover a recent/continue card (v3 fix).
+                TimedCoachBubble(
+                    hintId = "library_open_from_files",
+                    text = stringResource(R.string.coach_library),
+                    visible = true,
+                    forceShowForPreview = forceCoachBubble
+                )
+            }
             if (continueFile != null) {
                 item {
                     Surface(
@@ -142,12 +155,24 @@ fun LibraryScreen(
                 }
             }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(LibraryFilter.entries) { item ->
+                // All six filter chips fully visible on a 360dp phone:
+                // compact FlowRow wraps instead of clipping (v3 fix).
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LibraryFilter.entries.forEach { item ->
                         FilterChip(
                             selected = filter == item,
                             onClick = { filter = item },
-                            label = { Text(stringResource(item.labelRes)) }
+                            label = {
+                                Text(
+                                    text = stringResource(item.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier.height(34.dp)
                         )
                     }
                 }
@@ -203,15 +228,6 @@ fun LibraryScreen(
             }
             item { Spacer(Modifier.height(110.dp)) }
         }
-        TimedCoachBubble(
-            hintId = "library_open_from_files",
-            text = stringResource(R.string.coach_library),
-            visible = true,
-            forceShowForPreview = forceCoachBubble,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 104.dp)
-        )
     }
 }
 

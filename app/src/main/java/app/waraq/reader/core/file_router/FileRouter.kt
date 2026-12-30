@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.annotation.StringRes
 import app.waraq.reader.R
+import app.waraq.reader.core.resume.takePersistableReadPermission
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -133,7 +134,13 @@ data class RecentFile(
     val openedAt: Long,
     /** Last page read (0-based) and total pages, for continue-reading. */
     val lastPage: Int = 0,
-    val totalPages: Int = 0
+    val totalPages: Int = 0,
+    /** Local mirror copy file name in recent_cache, when the URI grant
+     *  could not be persisted (v3 resume fallback). */
+    val cacheName: String? = null,
+    /** Deep resume: zoom scale and vertical pan offset on the last page. */
+    val lastScale: Float = 1f,
+    val lastOffsetY: Float = 0f
 )
 
 /** Local-only recent files list, persisted in SharedPreferences as JSON. */
@@ -155,7 +162,10 @@ class RecentFilesStore(context: Context) {
                                 .getOrDefault(DocKind.UNKNOWN),
                             openedAt = obj.optLong("openedAt"),
                             lastPage = obj.optInt("lastPage"),
-                            totalPages = obj.optInt("totalPages")
+                            totalPages = obj.optInt("totalPages"),
+                            cacheName = obj.optString("cacheName").takeIf { it.isNotBlank() },
+                            lastScale = obj.optDouble("lastScale", 1.0).toFloat(),
+                            lastOffsetY = obj.optDouble("lastOffsetY", 0.0).toFloat()
                         )
                     )
                 }
@@ -165,25 +175,19 @@ class RecentFilesStore(context: Context) {
 
     fun record(file: RecentFile): List<RecentFile> {
         val previous = load().firstOrNull { it.uri == file.uri }
-        val merged = if (previous != null && file.lastPage == 0) {
-            file.copy(lastPage = previous.lastPage, totalPages = previous.totalPages)
+        val merged = if (previous != null) {
+            file.copy(
+                lastPage = if (file.lastPage == 0) previous.lastPage else file.lastPage,
+                totalPages = if (file.totalPages == 0) previous.totalPages else file.totalPages,
+                cacheName = file.cacheName ?: previous.cacheName,
+                lastScale = if (file.lastScale == 1f) previous.lastScale else file.lastScale,
+                lastOffsetY = if (file.lastOffsetY == 0f) previous.lastOffsetY else file.lastOffsetY
+            )
         } else {
             file
         }
         val updated = (listOf(merged) + load().filterNot { it.uri == file.uri }).take(MAX_ITEMS)
-        val array = JSONArray()
-        updated.forEach { item ->
-            array.put(
-                JSONObject()
-                    .put("uri", item.uri)
-                    .put("name", item.name)
-                    .put("kind", item.kind.name)
-                    .put("openedAt", item.openedAt)
-                    .put("lastPage", item.lastPage)
-                    .put("totalPages", item.totalPages)
-            )
-        }
-        prefs.edit().putString(KEY, array.toString()).apply()
+        save(updated)
         return updated
     }
 
@@ -200,6 +204,61 @@ class RecentFilesStore(context: Context) {
         )
     }
 
+    /** Deep resume: page + zoom scale + vertical offset for one file. */
+    fun updateDeepProgress(
+        uri: String,
+        lastPage: Int,
+        totalPages: Int,
+        scale: Float,
+        offsetY: Float
+    ): List<RecentFile> {
+        val current = load()
+        val target = current.firstOrNull { it.uri == uri } ?: return current
+        return record(
+            target.copy(
+                lastPage = lastPage,
+                totalPages = totalPages,
+                lastScale = scale,
+                lastOffsetY = offsetY,
+                openedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** Re-links a recent entry to a newly picked URI for the same file. */
+    fun relink(oldUri: String, newUri: String, cacheName: String?): List<RecentFile> {
+        val current = load()
+        val target = current.firstOrNull { it.uri == oldUri } ?: return current
+        val withoutOld = current.filterNot { it.uri == oldUri || it.uri == newUri }
+        val relinked = target.copy(
+            uri = newUri,
+            cacheName = cacheName ?: target.cacheName,
+            openedAt = System.currentTimeMillis()
+        )
+        val updated = (listOf(relinked) + withoutOld).take(MAX_ITEMS)
+        save(updated)
+        return updated
+    }
+
+    private fun save(items: List<RecentFile>) {
+        val array = JSONArray()
+        items.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("uri", item.uri)
+                    .put("name", item.name)
+                    .put("kind", item.kind.name)
+                    .put("openedAt", item.openedAt)
+                    .put("lastPage", item.lastPage)
+                    .put("totalPages", item.totalPages)
+                    .put("cacheName", item.cacheName ?: "")
+                    .put("lastScale", item.lastScale.toDouble())
+                    .put("lastOffsetY", item.lastOffsetY.toDouble())
+            )
+        }
+        prefs.edit().putString(KEY, array.toString()).apply()
+    }
+
     private companion object {
         const val PREFS = "recent_files"
         const val KEY = "items"
@@ -208,11 +267,5 @@ class RecentFilesStore(context: Context) {
 }
 
 /** Keeps read access to a SAF / VIEW uri across restarts when allowed. */
-fun Context.takeReadPermission(uri: Uri) {
-    runCatching {
-        contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
-        )
-    }
-}
+fun Context.takeReadPermission(uri: Uri): Boolean =
+    takePersistableReadPermission(uri)

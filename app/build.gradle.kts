@@ -11,10 +11,10 @@ android {
 
     defaultConfig {
         applicationId = "app.waraq.reader"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -50,6 +50,11 @@ android {
         compose = true
     }
     packaging {
+        jniLibs {
+            // Compress native libraries inside the APK (extracted at
+            // install) so the Tesseract engine fits the 25 MB budget.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -75,6 +80,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     val cameraX = "1.3.4"
     implementation("androidx.camera:camera-core:$cameraX")
@@ -82,8 +88,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraX")
     implementation("androidx.camera:camera-view:$cameraX")
 
-    // Bundled, fully offline ML Kit text recognition model.
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Offline Arabic+Latin OCR engine (Tesseract 5.5.1). Language packs
+    // (ara_fast / eng_fast) download on first scanner use, so the base
+    // APK stays under 25 MB. ML Kit Latin was removed in v3: its native
+    // pipeline alone was 17.85 MB uncompressed in the v2 APK.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.sf.kxml:kxml2:2.3.0")

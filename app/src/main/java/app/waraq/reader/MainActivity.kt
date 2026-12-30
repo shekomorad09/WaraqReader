@@ -22,6 +22,7 @@ import app.waraq.reader.core.theme.WaraqTheme
 class MainActivity : ComponentActivity() {
 
     private var incomingUri by mutableStateOf<Uri?>(null)
+    private var incomingGrantFlags by mutableStateOf(0)
 
     /** Arabic RTL by default; the saved settings choice wins after that. */
     override fun attachBaseContext(newBase: Context) {
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         incomingUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
+        incomingGrantFlags = intent?.flags ?: 0
         setContent {
             var language by androidx.compose.runtime.remember {
                 mutableStateOf(LanguageStore.language(this))
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
                         WaraqApp(
                             incomingUri = incomingUri,
                             onIncomingHandled = { incomingUri = null },
+                            incomingGrantFlags = incomingGrantFlags,
                             language = language,
                             appearance = appearance,
                             onLanguageChange = { chosen ->
@@ -74,6 +77,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.action == Intent.ACTION_VIEW) {
             incomingUri = intent.data
+            incomingGrantFlags = intent.flags
         }
     }
 }

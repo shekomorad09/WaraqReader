@@ -36,6 +36,10 @@ import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
 import app.waraq.reader.feature_tables.excel_viewer.TablesScreen
+import app.waraq.reader.core.resume.ResumeError
+import app.waraq.reader.feature_reader.QuoteCard
+import app.waraq.reader.feature_reader.QuotePreviewDialog
+import app.waraq.reader.feature_tables.ocr.TableReviewScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -239,6 +243,82 @@ class ScreenshotTest {
                     reason = DiagnosticReason.PROTECTED
                 ),
                 onBack = {}
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-w360dp-h800dp-xhdpi", sdk = [34])
+    fun libraryChipsAr() {
+        capture("library_chips_ar") {
+            LibraryScreen(
+                recents = sampleRecents,
+                onOpenFile = {},
+                onOpenRecent = {},
+                onOpenSettings = {}
+            )
+        }
+    }
+
+    @Test
+    fun pdfZoomedToolbarAr() {
+        capture("pdf_zoomed_toolbar_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 2.2f
+            )
+        }
+    }
+
+    @Test
+    fun tableCropReviewAr() {
+        capture("table_crop_review_ar") {
+            TableReviewScreen(
+                initialRows = listOf(
+                    listOf("الصنف", "الكمية", "السعر"),
+                    listOf("دفاتر", "١٢", "٤٥"),
+                    listOf("أقلام حبر", "٣٠", "٢٥"),
+                    listOf("ورق طباعة", "٥", "١٨٠")
+                ),
+                previewPhoto = samplePdfPage(),
+                onConfirm = {},
+                onCancel = {}
+            )
+        }
+    }
+
+    @Test
+    fun resumeRelinkErrorAr() {
+        capture("resume_relink_error_ar") {
+            ResumeErrorScreen(
+                recent = sampleRecents[0],
+                error = ResumeError.ACCESS_EXPIRED,
+                onRelink = {},
+                onBack = {}
+            )
+        }
+    }
+
+    @Test
+    fun quoteCardAr() {
+        capture("quote_card_ar") {
+            QuotePreviewDialog(
+                card = QuoteCard(
+                    bookTitle = "كتاب الورق والحبر",
+                    pageNumber = 42,
+                    text = "في آخر الزقاق الضيق، حيث لا تصل ضوضاء السوق، " +
+                        "كانت مكتبة العم سالم تفتح بابها الخشبي كل صباح."
+                ),
+                onDismiss = {},
+                onShareText = {},
+                onShareImage = {}
             )
         }
     }

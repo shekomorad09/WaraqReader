@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -70,7 +74,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
+import app.waraq.reader.core.search.SearchHit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -99,7 +105,12 @@ fun PdfReaderScreen(
     modifier: Modifier = Modifier,
     previewBitmap: Bitmap? = null,
     previewPageCount: Int = 0,
-    forceToolbarVisible: Boolean = true
+    forceToolbarVisible: Boolean = true,
+    initialScale: Float = 1f,
+    initialOffsetY: Float = 0f,
+    onDeepProgress: (page: Int, total: Int, scale: Float, offsetY: Float) -> Unit =
+        { _, _, _, _ -> },
+    onSearchText: (String) -> List<SearchHit> = { emptyList() }
 ) {
     val context = LocalContext.current
     var immersive by remember(uri) { mutableStateOf(!forceToolbarVisible) }
@@ -108,6 +119,13 @@ fun PdfReaderScreen(
     var cropMode by remember { mutableStateOf(false) }
     var quoteCard by remember { mutableStateOf<QuoteCard?>(null) }
     var fitPage by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var pageFilter by remember { mutableStateOf(PdfPageFilter.NONE) }
+    var autoCrop by remember { mutableStateOf(false) }
+    var peekPage by remember { mutableStateOf<Int?>(null) }
+    var currentScale by remember { mutableFloatStateOf(initialScale) }
+    var currentOffsetY by remember { mutableFloatStateOf(initialOffsetY) }
+    var fitSignal by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     val sessionState = produceState<PdfSession?>(initialValue = null, uri) {
@@ -137,6 +155,13 @@ fun PdfReaderScreen(
         if (pageCount > 0) onProgress(currentPage, pageCount)
     }
 
+    LaunchedEffect(currentPage, pageCount, currentScale, currentOffsetY) {
+        if (pageCount > 0) {
+            delay(400)
+            onDeepProgress(currentPage, pageCount, currentScale, currentOffsetY)
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (pageCount == 0) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -146,7 +171,9 @@ fun PdfReaderScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !cropMode
+                // v3 arbitration: zoomed page pans, it never flips.
+                userScrollEnabled = !cropMode &&
+                    PdfPagerArbitration.userScrollEnabled(currentScale)
             ) { page ->
                 PdfPage(
                     session = session,
@@ -155,6 +182,17 @@ fun PdfReaderScreen(
                     pageCount = pageCount,
                     fitPage = fitPage,
                     cropMode = cropMode && page == currentPage,
+                    pageFilter = pageFilter,
+                    autoCrop = autoCrop,
+                    initialScale = if (page == initialPage) initialScale else 1f,
+                    initialOffsetY = if (page == initialPage) initialOffsetY else 0f,
+                    fitSignal = fitSignal,
+                    onTransformChange = { newScale, _, newOffsetY ->
+                        if (page == currentPage) {
+                            currentScale = newScale
+                            currentOffsetY = newOffsetY
+                        }
+                    },
                     onTap = { immersive = !immersive },
                     onCrop = { left, top, right, bottom, bitmap ->
                         val cropped = QuoteCardFactory.cropRegion(
@@ -202,10 +240,7 @@ fun PdfReaderScreen(
             FloatingReaderToolbar(
                 onSearch = { showSearch = true },
                 onQuote = { cropMode = true },
-                onAppearance = {
-                    fitPage = !fitPage
-                    onToggleAppearance()
-                },
+                onAppearance = { showAppearance = true },
                 onIndex = { showIndex = true },
                 onShare = {
                     quoteCard = QuoteCardFactory.fromSelection(
@@ -220,6 +255,50 @@ fun PdfReaderScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 20.dp)
+            )
+        }
+
+        if (PdfPagerArbitration.isZoomed(currentScale) && !cropMode) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 96.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "%.1f×".format(currentScale),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = { fitSignal++ },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(stringResource(R.string.zoom_fit))
+                    }
+                }
+            }
+        }
+
+        peekPage?.let { peek ->
+            ReferencePeekCard(
+                session = session,
+                previewBitmap = previewBitmap,
+                pageIndex = peek,
+                pageCount = pageCount,
+                onPrevious = { peekPage = (peek - 1).coerceAtLeast(0) },
+                onNext = { peekPage = (peek + 1).coerceAtMost(pageCount - 1) },
+                onClose = { peekPage = null },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 28.dp)
             )
         }
 
@@ -254,9 +333,87 @@ fun PdfReaderScreen(
         }
     }
 
+
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text(stringResource(R.string.appearance_pdf_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = !fitPage,
+                            onClick = { fitPage = false },
+                            label = { Text(stringResource(R.string.fit_width)) }
+                        )
+                        FilterChip(
+                            selected = fitPage,
+                            onClick = { fitPage = true },
+                            label = { Text(stringResource(R.string.fit_page)) }
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            PdfPageFilter.NONE to R.string.pdf_filter_none,
+                            PdfPageFilter.WARM_PAPER to R.string.pdf_filter_warm
+                        ).forEach { (filter, label) ->
+                            FilterChip(
+                                selected = pageFilter == filter,
+                                onClick = { pageFilter = filter },
+                                label = { Text(stringResource(label)) }
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            PdfPageFilter.NIGHT to R.string.pdf_filter_night,
+                            PdfPageFilter.HIGH_CONTRAST to R.string.pdf_filter_contrast
+                        ).forEach { (filter, label) ->
+                            FilterChip(
+                                selected = pageFilter == filter,
+                                onClick = { pageFilter = filter },
+                                label = { Text(stringResource(label)) }
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Switch(checked = autoCrop, onCheckedChange = { autoCrop = it })
+                        Text(
+                            text = stringResource(R.string.pdf_autocrop),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                    OutlinedButton(onClick = onToggleAppearance) {
+                        Text(stringResource(R.string.appearance))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showAppearance = false }) {
+                    Text(stringResource(R.string.go))
+                }
+            }
+        )
+    }
+
     if (showSearch) {
         var input by remember { mutableStateOf("") }
         var error by remember { mutableStateOf(false) }
+        var textQuery by remember { mutableStateOf("") }
+        var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+        var searched by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showSearch = false },
             title = { Text(stringResource(R.string.search)) },
@@ -276,6 +433,59 @@ fun PdfReaderScreen(
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = textQuery,
+                        onValueChange = { textQuery = it },
+                        label = { Text(stringResource(R.string.search_text_hint)) },
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        hits = onSearchText(textQuery)
+                        searched = true
+                    }) { Text(stringResource(R.string.search)) }
+                    if (searched && hits.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.search_no_results),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    hits.take(8).forEach { hit ->
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showSearch = false
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(
+                                            (hit.page - 1).coerceIn(0, pageCount - 1)
+                                        )
+                                    }
+                                }
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.page_of, hit.page, pageCount
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = hit.snippet,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             },
@@ -326,8 +536,15 @@ fun PdfReaderScreen(
                                     MaterialTheme.colorScheme.secondary
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
-                                }
+                                },
+                                modifier = Modifier.weight(1f)
                             )
+                            OutlinedButton(onClick = {
+                                showIndex = false
+                                peekPage = pageNumber - 1
+                            }) {
+                                Text(stringResource(R.string.peek_title))
+                            }
                         }
                     }
                 }
@@ -413,8 +630,15 @@ private fun PdfPage(
     fitPage: Boolean,
     cropMode: Boolean,
     onTap: () -> Unit,
-    onCrop: (Float, Float, Float, Float, Bitmap) -> Unit
+    onCrop: (Float, Float, Float, Float, Bitmap) -> Unit,
+    pageFilter: PdfPageFilter = PdfPageFilter.NONE,
+    autoCrop: Boolean = false,
+    initialScale: Float = 1f,
+    initialOffsetY: Float = 0f,
+    fitSignal: Int = 0,
+    onTransformChange: (Float, Float, Float) -> Unit = { _, _, _ -> }
 ) {
+    // Fast first paint at low resolution, then the full render replaces it.
     val bitmapState = produceState<Bitmap?>(initialValue = previewBitmap, session, pageIndex) {
         if (previewBitmap != null) {
             value = previewBitmap
@@ -422,10 +646,33 @@ private fun PdfPage(
         }
         val active = session ?: return@produceState
         value = withContext(Dispatchers.IO) {
+            runCatching { active.renderPageQuick(pageIndex) }.getOrNull()
+        }
+        val full = withContext(Dispatchers.IO) {
             runCatching { active.renderPage(pageIndex) }.getOrNull()
         }
+        if (full != null) value = full
     }
-    val bitmap = bitmapState.value
+    val rawBitmap = bitmapState.value
+    val bitmap = remember(rawBitmap, autoCrop) {
+        val source = rawBitmap ?: return@remember null
+        if (!autoCrop) {
+            source
+        } else {
+            val bounds = autoCropBoundsOf(source)
+            if (bounds.isFullPage) {
+                source
+            } else {
+                val left = (bounds.left * source.width).toInt().coerceIn(0, source.width - 1)
+                val top = (bounds.top * source.height).toInt().coerceIn(0, source.height - 1)
+                val width = (bounds.widthFraction * source.width).toInt()
+                    .coerceIn(1, source.width - left)
+                val height = (bounds.heightFraction * source.height).toInt()
+                    .coerceIn(1, source.height - top)
+                Bitmap.createBitmap(source, left, top, width, height)
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -441,7 +688,6 @@ private fun PdfPage(
         val viewportW = with(density) { maxWidth.toPx() }
         val viewportH = with(density) { maxHeight.toPx() }
         val pageAspect = bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1)
-        // Fit size: page centred, never wider/taller than the viewport.
         val baseWidth = if (fitPage) {
             minOf(viewportW, viewportH / pageAspect)
         } else {
@@ -449,12 +695,51 @@ private fun PdfPage(
         }
         val baseHeight = baseWidth * pageAspect
 
-        var scale by remember(pageIndex, fitPage) { mutableFloatStateOf(1f) }
+        var scale by remember(pageIndex, fitPage) {
+            mutableFloatStateOf(PdfViewport.clampScale(initialScale))
+        }
         var offsetX by remember(pageIndex, fitPage) { mutableFloatStateOf(0f) }
-        var offsetY by remember(pageIndex, fitPage) { mutableFloatStateOf(0f) }
+        var offsetY by remember(pageIndex, fitPage) { mutableFloatStateOf(initialOffsetY) }
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         var dragStart by remember { mutableStateOf<Offset?>(null) }
         var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+        var highResTile by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
+        var tileBounds by remember(pageIndex) { mutableStateOf<CropBounds?>(null) }
+
+        LaunchedEffect(scale, offsetX, offsetY) {
+            onTransformChange(scale, offsetX, offsetY)
+        }
+        LaunchedEffect(fitSignal) {
+            if (fitSignal > 0) {
+                scale = 1f
+                offsetX = 0f
+                offsetY = 0f
+                highResTile = null
+                tileBounds = null
+            }
+        }
+        // High-resolution re-render of the visible region once zoom settles.
+        LaunchedEffect(scale, offsetX, offsetY, session, pageIndex) {
+            val active = session ?: return@LaunchedEffect
+            if (scale <= 1.3f || previewBitmap != null) {
+                highResTile = null
+                tileBounds = null
+                return@LaunchedEffect
+            }
+            delay(350)
+            val bounds = visibleBounds(
+                scale, offsetX, offsetY, baseWidth, baseHeight, viewportW, viewportH
+            )
+            val tile = withContext(Dispatchers.IO) {
+                runCatching {
+                    active.renderRegion(pageIndex, bounds, targetWidth = 1500)
+                }.getOrNull()
+            }
+            if (tile != null) {
+                highResTile = tile
+                tileBounds = bounds
+            }
+        }
 
         val transformState = rememberTransformableState { zoomChange, panChange, _ ->
             val (newScale, newX, newY) = PdfViewport.applyGesture(
@@ -472,6 +757,10 @@ private fun PdfPage(
             scale = newScale
             offsetX = newX
             offsetY = newY
+        }
+
+        val colorFilter = pageFilter.matrix()?.let {
+            ColorFilter.colorMatrix(ComposeColorMatrix(it))
         }
 
         Box(
@@ -536,8 +825,32 @@ private fun PdfPage(
                     R.string.page_of, pageIndex + 1, pageCount
                 ),
                 contentScale = ContentScale.FillBounds,
+                colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize()
             )
+            val tile = highResTile
+            val bounds = tileBounds
+            if (tile != null && bounds != null) {
+                Image(
+                    bitmap = tile.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    colorFilter = colorFilter,
+                    modifier = Modifier
+                        .offset(
+                            x = with(density) { (bounds.left * baseWidth).toDp() },
+                            y = with(density) { (bounds.top * baseHeight).toDp() }
+                        )
+                        .size(
+                            width = with(density) {
+                                (bounds.widthFraction * baseWidth).toDp()
+                            },
+                            height = with(density) {
+                                (bounds.heightFraction * baseHeight).toDp()
+                            }
+                        )
+                )
+            }
             val start = dragStart
             val current = dragCurrent
             if (cropMode && start != null && current != null) {
@@ -561,6 +874,134 @@ private fun PdfPage(
     }
 }
 
+/** Visible page region (fractions) for the high-resolution tile. */
+private fun visibleBounds(
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    baseWidth: Float,
+    baseHeight: Float,
+    viewportW: Float,
+    viewportH: Float
+): CropBounds {
+    val centerX = baseWidth / 2f - offsetX / scale
+    val centerY = baseHeight / 2f - offsetY / scale
+    val halfW = viewportW / (2f * scale)
+    val halfH = viewportH / (2f * scale)
+    val left = ((centerX - halfW) / baseWidth).coerceIn(0f, 0.98f)
+    val top = ((centerY - halfH) / baseHeight).coerceIn(0f, 0.98f)
+    val right = ((centerX + halfW) / baseWidth).coerceIn(left + 0.02f, 1f)
+    val bottom = ((centerY + halfH) / baseHeight).coerceIn(top + 0.02f, 1f)
+    return CropBounds(left, top, right, bottom)
+}
+
+/** Samples page luminance on a coarse grid and finds content bounds. */
+private fun autoCropBoundsOf(bitmap: Bitmap): CropBounds {
+    val cols = 90
+    val rows = (cols * bitmap.height / bitmap.width.coerceAtLeast(1)).coerceIn(20, 160)
+    val grid = Array(rows) { r ->
+        val y = (r * bitmap.height / rows).coerceAtMost(bitmap.height - 1)
+        IntArray(cols) { c ->
+            val x = (c * bitmap.width / cols).coerceAtMost(bitmap.width - 1)
+            val pixel = bitmap.getPixel(x, y)
+            val red = (pixel shr 16) and 0xFF
+            val green = (pixel shr 8) and 0xFF
+            val blue = pixel and 0xFF
+            (red * 299 + green * 587 + blue * 114) / 1000
+        }
+    }
+    return PdfAutoCrop.bounds(grid)
+}
+
+/**
+ * Reference Peek: a floating look at another page (index jump target,
+ * previous/next) without losing the current page or its zoom.
+ */
+@Composable
+private fun ReferencePeekCard(
+    session: PdfSession?,
+    previewBitmap: Bitmap?,
+    pageIndex: Int,
+    pageCount: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bitmapState = produceState<Bitmap?>(initialValue = previewBitmap, session, pageIndex) {
+        if (previewBitmap != null) {
+            value = previewBitmap
+            return@produceState
+        }
+        val active = session ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { active.renderPageQuick(pageIndex) }.getOrNull()
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 14.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.peek_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.page_of, pageIndex + 1, pageCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.peek_close)
+                    )
+                }
+            }
+            val bitmap = bitmapState.value
+            if (bitmap == null) {
+                Box(
+                    Modifier.fillMaxWidth().height(220.dp),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+            } else {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = stringResource(
+                        R.string.page_of, pageIndex + 1, pageCount
+                    ),
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            }
+            Text(
+                text = stringResource(R.string.peek_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onPrevious) {
+                    Text(stringResource(R.string.peek_previous))
+                }
+                OutlinedButton(onClick = onNext) {
+                    Text(stringResource(R.string.peek_next))
+                }
+            }
+        }
+    }
+}
+
 /**
  * PdfRenderer session with an LruCache of exactly 3 pages, so memory stays
  * bounded on the 4 GB target device.
@@ -574,18 +1015,72 @@ class PdfSession(
     @Synchronized
     fun renderPage(index: Int): Bitmap {
         cache.get(index)?.let { return it }
+        val bitmap = renderAtWidth(index, FULL_WIDTH)
+        cache.put(index, bitmap)
+        return bitmap
+    }
+
+    /** Low-resolution first paint so opening feels instant. */
+    @Synchronized
+    fun renderPageQuick(index: Int): Bitmap {
+        cache.get(index)?.let { return it }
+        return renderAtWidth(index, QUICK_WIDTH)
+    }
+
+    private fun renderAtWidth(index: Int, width: Int): Bitmap {
         val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
         try {
-            val width = 1240
             val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            cache.put(index, bitmap)
             return bitmap
         } finally {
             page.close()
         }
+    }
+
+    /**
+     * High-resolution re-render of only the visible region (tile), with a
+     * hard pixel cap so zooming never blows the 4 GB device's memory.
+     */
+    @Synchronized
+    fun renderRegion(index: Int, bounds: CropBounds, targetWidth: Int): Bitmap {
+        val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
+        try {
+            val regionWidthPt = page.width * bounds.widthFraction
+            val regionHeightPt = page.height * bounds.heightFraction
+            val width = targetWidth.coerceIn(200, MAX_TILE_WIDTH)
+            val height = (width * regionHeightPt / regionWidthPt).toInt()
+                .coerceIn(1, MAX_TILE_HEIGHT)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            val scaleX = width / regionWidthPt
+            val scaleY = height / regionHeightPt
+            val matrix = android.graphics.Matrix().apply {
+                setScale(scaleX, scaleY)
+                postTranslate(
+                    -bounds.left * page.width * scaleX,
+                    -bounds.top * page.height * scaleY
+                )
+            }
+            page.render(
+                bitmap,
+                android.graphics.Rect(0, 0, width, height),
+                matrix,
+                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+            )
+            return bitmap
+        } finally {
+            page.close()
+        }
+    }
+
+    private companion object {
+        const val FULL_WIDTH = 1240
+        const val QUICK_WIDTH = 620
+        const val MAX_TILE_WIDTH = 1600
+        const val MAX_TILE_HEIGHT = 2200
     }
 
     fun close() {

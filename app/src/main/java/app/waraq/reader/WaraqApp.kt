@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,12 @@ import app.waraq.reader.core.file_router.FileRouter
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.core.file_router.RecentFilesStore
 import app.waraq.reader.core.file_router.takeReadPermission
+import app.waraq.reader.core.resume.RecentCacheStore
+import app.waraq.reader.core.resume.ResumeError
+import app.waraq.reader.core.resume.ResumeErrors
+import app.waraq.reader.core.resume.takePersistableReadPermission
+import app.waraq.reader.core.search.SearchIndex
+import java.io.FileNotFoundException
 import app.waraq.reader.feature_library.CollectionScreen
 import app.waraq.reader.feature_library.LibraryScreen
 import app.waraq.reader.feature_presentations.PresentationsScreen
@@ -78,12 +85,19 @@ private sealed interface OpenDocument {
     data class Pdf(val title: String, val uri: Uri) : OpenDocument
     data class Parsed(val content: ReaderContent) : OpenDocument
     data class Failed(val diagnostic: FileDiagnostic) : OpenDocument
+
+    /** Explicit resume failure: expired grant or missing file + re-link. */
+    data class ResumeFailed(
+        val recent: RecentFile,
+        val error: ResumeError
+    ) : OpenDocument
 }
 
 @Composable
 fun WaraqApp(
     incomingUri: Uri?,
     onIncomingHandled: () -> Unit,
+    incomingGrantFlags: Int = 0,
     language: String = "ar",
     appearance: String = "system",
     onLanguageChange: (String) -> Unit = {},
@@ -91,6 +105,8 @@ fun WaraqApp(
 ) {
     val context = LocalContext.current
     val recentStore = remember(context) { RecentFilesStore(context) }
+    val cacheStore = remember(context) { RecentCacheStore(context) }
+    val searchIndex = remember(context) { SearchIndex(context) }
     var recents by remember { mutableStateOf(recentStore.load()) }
     var tab by remember { mutableStateOf(WaraqTab.LIBRARY) }
     var openDocument by remember { mutableStateOf<OpenDocument?>(null) }
@@ -100,17 +116,57 @@ fun WaraqApp(
     var showSettings by remember { mutableStateOf(false) }
     var currentUri by remember { mutableStateOf<Uri?>(null) }
 
-    fun openUri(uri: Uri) {
-        context.takeReadPermission(uri)
+    fun openUri(uri: Uri, grantFlags: Int = 0, recent: RecentFile? = null) {
+        val persistable = context.takePersistableReadPermission(uri, grantFlags)
         currentUri = uri
-        val name = FileRouter.displayName(context, uri)
+        val name = recent?.name ?: FileRouter.displayName(context, uri)
         openDocument = OpenDocument.Loading(name)
-        pendingParse = PendingParse(uri, name)
+        pendingParse = PendingParse(uri, name, persistable, recent)
+    }
+
+    fun openRecent(recent: RecentFile) {
+        // Mirror first when the original grant is likely dead: the local
+        // read-only copy always opens, the original is never touched.
+        val cacheName = recent.cacheName
+        if (cacheName != null && cacheStore.exists(cacheName)) {
+            val mirror = cacheStore.mirrorFile(cacheName)
+            currentUri = Uri.parse(recent.uri)
+            openDocument = OpenDocument.Loading(recent.name)
+            pendingParse = PendingParse(
+                uri = Uri.fromFile(mirror),
+                name = recent.name,
+                persistable = true,
+                recent = recent,
+                fromMirror = true
+            )
+        } else {
+            openUri(Uri.parse(recent.uri), recent = recent)
+        }
     }
 
     val documentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) openUri(uri) }
+
+    var relinkTarget by remember { mutableStateOf<RecentFile?>(null) }
+    val relinkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = relinkTarget
+        relinkTarget = null
+        if (uri != null && target != null) {
+            val persistable = context.takePersistableReadPermission(uri)
+            recents = recentStore.relink(target.uri, uri.toString(), target.cacheName)
+            openUri(
+                uri,
+                recent = target.copy(uri = uri.toString())
+            )
+            if (!persistable) {
+                // Mirror will be stored during parse (persistable=false
+                // is recomputed there from the fresh grant state).
+            }
+        }
+    }
 
     fun pickFile() {
         documentPicker.launch(
@@ -136,7 +192,7 @@ fun WaraqApp(
 
     LaunchedEffect(incomingUri) {
         if (incomingUri != null) {
-            openUri(incomingUri)
+            openUri(incomingUri, grantFlags = incomingGrantFlags)
             onIncomingHandled()
         }
     }
@@ -146,19 +202,21 @@ fun WaraqApp(
         val pending = pendingParse ?: return@LaunchedEffect
         if (loading == null) return@LaunchedEffect
         val outcome = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = context.contentResolver.openInputStream(pending.uri)
-                    ?.use { it.readBytes() }
-                    ?: throw DocumentParseException(
-                        FileDiagnostic(
-                            title = pending.name,
-                            detectedKind = DocKind.UNKNOWN,
-                            container = app.waraq.reader.core.file_router.ContainerKind.UNKNOWN,
-                            evidence = "-",
-                            sizeBytes = 0,
-                            reason = DiagnosticReason.UNREADABLE
-                        )
-                    )
+            try {
+                val bytes = try {
+                    context.contentResolver.openInputStream(pending.uri)
+                        ?.use { it.readBytes() }
+                        ?: throw FileNotFoundException(pending.name)
+                } catch (e: SecurityException) {
+                    // Grant expired: fall back to the local mirror if any.
+                    val mirrorBytes = pending.recent?.cacheName
+                        ?.let { cacheStore.read(it) }
+                    mirrorBytes ?: throw e
+                } catch (e: FileNotFoundException) {
+                    val mirrorBytes = pending.recent?.cacheName
+                        ?.let { cacheStore.read(it) }
+                    mirrorBytes ?: throw e
+                }
                 // Real type from magic bytes, never from the name alone.
                 val detection = MagicBytesDetector.detect(
                     bytes,
@@ -166,38 +224,78 @@ fun WaraqApp(
                     FileRouter.mimeTypeOf(context, pending.uri)
                 )
                 val kind = detection.kind
+                // No persistable grant (typical ACTION_VIEW): mirror a
+                // read-only copy so continue-reading survives restarts.
+                val cacheName = if (!pending.persistable && !pending.fromMirror) {
+                    cacheStore.store(bytes, FileRouter.extensionOf(pending.name))
+                } else {
+                    pending.recent?.cacheName
+                }
+                val recordUri = pending.recent?.uri ?: pending.uri.toString()
                 withContext(Dispatchers.Main) {
                     recents = recentStore.record(
                         RecentFile(
-                            uri = pending.uri.toString(),
+                            uri = recordUri,
                             name = pending.name,
                             kind = kind,
-                            openedAt = System.currentTimeMillis()
+                            openedAt = System.currentTimeMillis(),
+                            cacheName = cacheName
                         )
                     )
                 }
                 if (kind == DocKind.PDF) {
-                    OpenDocument.Pdf(pending.name, pending.uri)
+                    // PDF opens from the mirror file when we have one, so
+                    // a dead grant can never break page rendering.
+                    val pdfUri = when {
+                        pending.fromMirror -> pending.uri
+                        cacheName != null && cacheStore.exists(cacheName) ->
+                            Uri.fromFile(cacheStore.mirrorFile(cacheName))
+                        else -> pending.uri
+                    }
+                    OpenDocument.Pdf(pending.name, pdfUri)
                 } else {
-                    OpenDocument.Parsed(
-                        DocumentParsers.parseDetected(pending.name, detection, bytes)
+                    val content = DocumentParsers.parseDetected(
+                        pending.name, detection, bytes
                     )
+                    // FTS4 index of extracted text for instant search.
+                    runCatching {
+                        val pages = content.chapters.map { it.text }
+                            .ifEmpty { listOf(content.summary()) }
+                        searchIndex.indexDocument(recordUri, pending.name, pages)
+                    }
+                    OpenDocument.Parsed(content)
+                }
+            } catch (e: Exception) {
+                val resumeError = ResumeErrors.classify(e)
+                val recent = pending.recent
+                if (recent != null && resumeError != ResumeError.UNREADABLE) {
+                    OpenDocument.ResumeFailed(recent, resumeError)
+                } else if (resumeError != ResumeError.UNREADABLE) {
+                    OpenDocument.ResumeFailed(
+                        RecentFile(
+                            uri = pending.uri.toString(),
+                            name = pending.name,
+                            kind = DocKind.UNKNOWN,
+                            openedAt = System.currentTimeMillis()
+                        ),
+                        resumeError
+                    )
+                } else {
+                    val diagnostic = (e as? DocumentParseException)?.diagnostic
+                        ?: FileDiagnostic(
+                            title = pending.name,
+                            detectedKind = DocKind.UNKNOWN,
+                            container = app.waraq.reader.core.file_router.ContainerKind.UNKNOWN,
+                            evidence = "-",
+                            sizeBytes = 0,
+                            reason = DiagnosticReason.CORRUPT
+                        )
+                    OpenDocument.Failed(diagnostic)
                 }
             }
         }
         pendingParse = null
-        openDocument = outcome.getOrElse { error ->
-            val diagnostic = (error as? DocumentParseException)?.diagnostic
-                ?: FileDiagnostic(
-                    title = pending.name,
-                    detectedKind = DocKind.UNKNOWN,
-                    container = app.waraq.reader.core.file_router.ContainerKind.UNKNOWN,
-                    evidence = "-",
-                    sizeBytes = 0,
-                    reason = DiagnosticReason.CORRUPT
-                )
-            OpenDocument.Failed(diagnostic)
-        }
+        openDocument = outcome
     }
 
     Box(
@@ -228,26 +326,39 @@ fun WaraqApp(
                         )
                     }
                 }
-                is OpenDocument.Pdf -> PdfReaderScreen(
+                is OpenDocument.Pdf -> {
+                    val recentForPdf = recents.firstOrNull {
+                        it.uri == currentUri?.toString()
+                    }
+                    PdfReaderScreen(
                     title = doc.title,
                     uri = doc.uri,
-                    initialPage = recents.firstOrNull {
-                        it.uri == doc.uri.toString()
-                    }?.lastPage ?: 0,
+                    initialPage = recentForPdf?.lastPage ?: 0,
+                    initialScale = recentForPdf?.lastScale ?: 1f,
+                    initialOffsetY = recentForPdf?.lastOffsetY ?: 0f,
                     onBack = { openDocument = null },
                     onQuoteText = { card -> shareQuoteText(context, card) },
                     onQuoteImage = { card -> shareQuoteImage(context, card) },
                     onProgress = { page, total ->
-                        recents = recentStore.updateProgress(
-                            doc.uri.toString(), page, total
-                        )
+                        currentUri?.toString()?.let { key ->
+                            recents = recentStore.updateProgress(key, page, total)
+                        }
                     },
+                    onDeepProgress = { page, total, scale, offsetY ->
+                        currentUri?.toString()?.let { key ->
+                            recents = recentStore.updateDeepProgress(
+                                key, page, total, scale, offsetY
+                            )
+                        }
+                    },
+                    onSearchText = { query -> searchIndex.search(query) },
                     onToggleAppearance = {
                         onAppearanceChange(
                             if (appearance == "dark") "light" else "dark"
                         )
                     }
-                )
+                    )
+                }
                 is OpenDocument.Parsed -> ReaderScreen(
                     content = doc.content,
                     onBack = { openDocument = null },
@@ -260,6 +371,15 @@ fun WaraqApp(
                 )
                 is OpenDocument.Failed -> DiagnosticScreen(
                     diagnostic = doc.diagnostic,
+                    onBack = { openDocument = null }
+                )
+                is OpenDocument.ResumeFailed -> ResumeErrorScreen(
+                    recent = doc.recent,
+                    error = doc.error,
+                    onRelink = {
+                        relinkTarget = doc.recent
+                        relinkPicker.launch(arrayOf("*/*"))
+                    },
                     onBack = { openDocument = null }
                 )
             }
@@ -277,7 +397,7 @@ fun WaraqApp(
                         LibraryScreen(
                             recents = recents,
                             onOpenFile = ::pickFile,
-                            onOpenRecent = { openUri(Uri.parse(it.uri)) },
+                            onOpenRecent = { openRecent(it) },
                             onOpenSettings = { showSettings = true }
                         )
                     }
@@ -286,13 +406,13 @@ fun WaraqApp(
                         emptyBody = stringResource(R.string.documents_empty),
                         recents = recents.filter { it.kind.isDocument },
                         onOpenFile = ::pickFile,
-                        onOpenRecent = { openUri(Uri.parse(it.uri)) }
+                        onOpenRecent = { openRecent(it) }
                     )
                     WaraqTab.TABLES -> TablesScreen(
                         sheetRecents = recents.filter { it.kind.isSheet },
                         scannedTable = scannedTable,
                         onOpenFile = ::pickFile,
-                        onOpenRecent = { openUri(Uri.parse(it.uri)) },
+                        onOpenRecent = { openRecent(it) },
                         onScanTable = { scanning = true },
                         onCopyTable = { format -> copyTable(context, format, scannedTable) },
                         onShareTable = {
@@ -306,14 +426,14 @@ fun WaraqApp(
                     WaraqTab.PRESENTATIONS -> PresentationsScreen(
                         presentationRecents = recents.filter { it.kind.isPresentation },
                         onOpenFile = ::pickFile,
-                        onOpenRecent = { openUri(Uri.parse(it.uri)) }
+                        onOpenRecent = { openRecent(it) }
                     )
                     WaraqTab.BOOKS -> CollectionScreen(
                         title = stringResource(R.string.tab_books),
                         emptyBody = stringResource(R.string.books_empty),
                         recents = recents.filter { it.kind.isBook },
                         onOpenFile = ::pickFile,
-                        onOpenRecent = { openUri(Uri.parse(it.uri)) }
+                        onOpenRecent = { openRecent(it) }
                     )
                 }
                 FloatingNavBar(
@@ -328,7 +448,13 @@ fun WaraqApp(
     }
 }
 
-private data class PendingParse(val uri: Uri, val name: String)
+private data class PendingParse(
+    val uri: Uri,
+    val name: String,
+    val persistable: Boolean = true,
+    val recent: RecentFile? = null,
+    val fromMirror: Boolean = false
+)
 
 @Composable
 private fun FloatingNavBar(
@@ -439,4 +565,75 @@ private fun shareQuoteImage(context: Context, card: QuoteCard) {
         dir = dir
     )
     shareImage(context, file)
+}
+
+/**
+ * Explicit resume failure (v3): expired grant and missing file are
+ * different states with a re-link action — never a blind error.
+ */
+@androidx.compose.runtime.Composable
+fun ResumeErrorScreen(
+    recent: RecentFile,
+    error: ResumeError,
+    onRelink: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_back),
+                    contentDescription = stringResource(R.string.back)
+                )
+            }
+            Text(
+                text = recent.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        when (error) {
+                            ResumeError.ACCESS_EXPIRED -> R.string.resume_access_expired
+                            ResumeError.NOT_FOUND -> R.string.resume_not_found
+                            ResumeError.UNREADABLE -> R.string.read_error_title
+                        }
+                    ),
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                Text(
+                    text = stringResource(
+                        when (error) {
+                            ResumeError.ACCESS_EXPIRED ->
+                                R.string.resume_access_expired_hint
+                            ResumeError.NOT_FOUND -> R.string.resume_not_found_hint
+                            ResumeError.UNREADABLE -> R.string.read_error_body
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onRelink, shape = RoundedCornerShape(16.dp)) {
+                    Text(stringResource(R.string.resume_relink))
+                }
+            }
+        }
+    }
 }

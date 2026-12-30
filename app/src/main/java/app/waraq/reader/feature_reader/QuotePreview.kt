@@ -186,9 +186,11 @@ fun QuotePreviewDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // Elegant quote card: fixed ivory paper, ink text, brick
+                // accent — identical to the shared card image (v3).
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = androidx.compose.ui.graphics.Color(0xFFFAF7F2),
                     shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -205,7 +207,8 @@ fun QuotePreviewDialog(
                         if (card.text.isNotBlank()) {
                             Text(
                                 text = "«${card.text}»",
-                                style = MaterialTheme.typography.bodyLarge
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = androidx.compose.ui.graphics.Color(0xFF1E2028)
                             )
                             Spacer(Modifier.height(10.dp))
                         }
@@ -218,7 +221,7 @@ fun QuotePreviewDialog(
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = androidx.compose.ui.graphics.Color(0xFFB85A3A)
                         )
                     }
                 }
