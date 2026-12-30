@@ -313,7 +313,7 @@ fun PdfReaderScreen(
                         Text(stringResource(R.string.previous_page))
                     }
                     Text(
-                        text = "%.1f×".format(java.util.Locale.US, currentScale),
+                        text = "\u2066%.1f×\u2069".format(java.util.Locale.US, currentScale),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
