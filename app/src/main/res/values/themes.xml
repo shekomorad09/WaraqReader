@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Waraq" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FAF6EE</item>
-        <item name="android:statusBarColor">#FAF6EE</item>
-        <item name="android:navigationBarColor">#FAF6EE</item>
+        <item name="android:windowBackground">#FAF6EC</item>
+        <item name="android:statusBarColor">#FAF6EC</item>
+        <item name="android:navigationBarColor">#FAF6EC</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

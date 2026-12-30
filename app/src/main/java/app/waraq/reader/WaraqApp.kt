@@ -61,6 +61,7 @@ import app.waraq.reader.feature_reader.DocumentParseException
 import app.waraq.reader.feature_reader.DocumentParsers
 import app.waraq.reader.feature_reader.QuoteCard
 import app.waraq.reader.feature_reader.QuoteCardFactory
+import app.waraq.reader.feature_reader.RecordCardFactory
 import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
@@ -367,6 +368,9 @@ fun WaraqApp(
                     onCopyTable = { format, rows -> copyTable(context, format, rows) },
                     onShareTable = { rows ->
                         shareText(context, doc.content.title, TableExport.toMarkdown(rows))
+                    },
+                    onShareRecordImage = { title, pairs, rtl ->
+                        shareRecordImage(context, title, pairs, rtl)
                     }
                 )
                 is OpenDocument.Failed -> DiagnosticScreen(
@@ -532,6 +536,17 @@ private fun copyTable(context: Context, format: TableExportFormat, rows: List<Li
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.table_result), text))
     Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+}
+
+private fun shareRecordImage(
+    context: Context,
+    title: String,
+    pairs: List<Pair<String, String>>,
+    rtl: Boolean
+) {
+    val dir = File(context.cacheDir, "shared")
+    val file = RecordCardFactory.saveRecordImage(title, pairs, rtl, dir)
+    shareImage(context, file)
 }
 
 private fun shareQuoteText(context: Context, card: QuoteCard) {

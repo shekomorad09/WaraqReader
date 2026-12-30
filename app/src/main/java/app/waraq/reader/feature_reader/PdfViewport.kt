@@ -259,3 +259,86 @@ object PdfGestureArbitration {
     const val MAX_BITMAP_WIDTH = 2000
     const val MAX_BITMAP_HEIGHT = 2800
 }
+
+/** Pure v4.1 PDF helpers: aspect-safe bitmap sizing, loupe, column snap. */
+object PdfRenderSizing {
+
+    /**
+     * Bitmap size for a page rendered at [width] px wide, with ONE
+     * unified scale factor so width and height caps can never stretch
+     * a very long page (v4 capped them independently).
+     */
+    fun bitmapSize(
+        pageWidth: Int,
+        pageHeight: Int,
+        width: Int,
+        maxWidth: Int = PdfGestureArbitration.MAX_BITMAP_WIDTH,
+        maxHeight: Int = PdfGestureArbitration.MAX_BITMAP_HEIGHT
+    ): Pair<Int, Int> {
+        val safeW = pageWidth.coerceAtLeast(1)
+        val safeH = pageHeight.coerceAtLeast(1)
+        val maxScale = minOf(
+            maxWidth.toFloat() / safeW,
+            maxHeight.toFloat() / safeH
+        )
+        val targetScale = minOf(width.toFloat() / safeW, maxScale)
+        val bitmapWidth = (safeW * targetScale).toInt().coerceAtLeast(1)
+        val bitmapHeight = (safeH * targetScale).toInt().coerceAtLeast(1)
+        return bitmapWidth to bitmapHeight
+    }
+}
+
+object PdfLoupe {
+    const val LOUPE_SCALE = 2.5f
+
+    /**
+     * Translation for the magnified copy inside the loupe circle so the
+     * point under the finger sits at the circle centre. [touchX]/[touchY]
+     * are in base-page coordinates; the loupe shows the page at
+     * [LOUPE_SCALE] relative to the current on-screen page size.
+     */
+    fun loupeTranslation(
+        touchX: Float,
+        touchY: Float,
+        loupeDiameterPx: Float,
+        currentScale: Float
+    ): Pair<Float, Float> {
+        val factor = LOUPE_SCALE * currentScale.coerceAtLeast(0.1f)
+        return (loupeDiameterPx / 2f - touchX * factor) to
+            (loupeDiameterPx / 2f - touchY * factor)
+    }
+}
+
+enum class PdfColumnSnap { OFF, RIGHT, LEFT }
+
+object PdfColumnSnapLogic {
+
+    /**
+     * Transform that makes one half of the page fill the viewport
+     * width: scale 2x, offset toward the chosen column, clamped.
+     * RIGHT/LEFT are visual columns (right column first for Arabic).
+     */
+    fun snapTransform(
+        column: PdfColumnSnap,
+        baseWidth: Float,
+        baseHeight: Float,
+        viewportWidth: Float,
+        viewportHeight: Float
+    ): Triple<Float, Float, Float> {
+        if (column == PdfColumnSnap.OFF) return Triple(1f, 0f, 0f)
+        val scale = PdfViewport.clampScale(2f)
+        val quarter = baseWidth / 4f
+        val targetX = if (column == PdfColumnSnap.RIGHT) -quarter * scale
+        else quarter * scale
+        val pan = PdfViewport.clampPan(
+            offsetX = targetX,
+            offsetY = 0f,
+            baseWidth = baseWidth,
+            baseHeight = baseHeight,
+            scale = scale,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight
+        )
+        return Triple(scale, pan.x, pan.y)
+    }
+}

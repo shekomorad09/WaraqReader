@@ -10,7 +10,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -439,6 +448,170 @@ class ScreenshotTest {
                 forceToolbarVisible = true,
                 initialScale = 2f
             )
+        }
+    }
+
+    @Test
+    fun pdfImmersiveCleanAr() {
+        capture("pdf_immersive_clean_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = false,
+                initialScale = 2f
+            )
+        }
+    }
+
+    @Test
+    fun pdfZoomLoupeAr() {
+        capture("pdf_zoom_loupe_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 2f,
+                previewLoupe = true
+            )
+        }
+    }
+
+    private val v41Rows = listOf(
+        listOf("الصنف", "الحالة", "الكمية", "السعر"),
+        listOf("دفاتر", "متاح", "12", "45"),
+        listOf("أقلام حبر", "متاح", "30", "25"),
+        listOf("ورق طباعة", "نفد", "5", "180"),
+        listOf("مساطر", "متاح", "20", "10"),
+        listOf("دفاتر رسم", "متاح", "8", "60")
+    )
+
+    @Test
+    fun tablesRtlPinAr() {
+        capture("tables_rtl_pin_ar") {
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                TableResultCard(
+                    title = "ميزانية-المشروع.xlsx",
+                    sheets = listOf(SheetData("المبيعات", v41Rows)),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun tableRecordStatsAr() {
+        capture("table_record_stats_ar") {
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                TableResultCard(
+                    title = "ميزانية-المشروع.xlsx",
+                    sheets = listOf(SheetData("المبيعات", v41Rows)),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true,
+                    initialRecordIndex = 1,
+                    initialStatsColumn = 3
+                )
+            }
+        }
+    }
+
+    @Test
+    fun appIconEditorialAr() {
+        capture("app_icon_editorial_ar") {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Text("Waraq Editorial", fontSize = 26.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Box(Modifier.size(150.dp)) {
+                        Image(
+                            painter = painterResource(
+                                R.drawable.ic_launcher_background
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Image(
+                            painter = painterResource(
+                                R.drawable.ic_launcher_foreground
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(Modifier.size(150.dp)) {
+                        Image(
+                            painter = painterResource(
+                                R.drawable.ic_launcher_background
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Image(
+                            painter = painterResource(
+                                R.drawable.ic_launcher_monochrome
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                WaraqTheme(darkTheme = false) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(18.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "الوضع النهاري — ورق دافئ",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                "زمردي للعناصر النشطة وذهبي للعلامات",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 16.sp
+                            )
+                        }
+                    }
+                }
+                WaraqTheme(darkTheme = true) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(18.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "الوضع الليلي — Forest Slate",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                "نفس الإبرازات الزمردية والذهبية",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 16.sp
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -97,19 +97,19 @@ object QuoteCardFactory {
     }
 
     /**
-     * Renders the quote as a shareable card image: ivory paper, brick accent
+     * Renders the quote as a shareable card image: warm ivory paper, antique-gold accent
      * bar, passage (or cropped region), book title and page number.
      */
     fun renderCardImage(card: QuoteCard, fromLabel: String, pageLabel: String?): Bitmap {
         val width = 1080
         val padding = 72f
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x1E, 0x20, 0x28)
+            color = Color.rgb(0x1E, 0x28, 0x29)
             textSize = 52f
             typeface = Typeface.SERIF
         }
         val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x4F, 0x77, 0x68)
+            color = Color.rgb(0x0D, 0x8A, 0x6F)
             textSize = 40f
         }
         val lines = wrapText(card.text, textPaint, width - padding * 2)
@@ -120,8 +120,8 @@ object QuoteCardFactory {
             .coerceAtLeast(420)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.rgb(0xFA, 0xF7, 0xF2))
-        val accent = Paint().apply { color = Color.rgb(0xB8, 0x5A, 0x3A) }
+        canvas.drawColor(Color.rgb(0xF6, 0xF0, 0xE1))
+        val accent = Paint().apply { color = Color.rgb(0xD4, 0xA8, 0x43) }
         canvas.drawRect(RectF(0f, 0f, 18f, height.toFloat()), accent)
         var y = padding + 52f
         for (line in lines) {
@@ -223,7 +223,7 @@ fun QuotePreviewDialog(
 }
 
 /**
- * The elegant quote card itself: fixed ivory paper, ink text, brick
+ * The elegant quote card itself: fixed warm ivory paper, slate text, gold
  * accent, book title and page number — identical in the preview
  * dialog, the shared image, and Roborazzi previews.
  */
@@ -231,13 +231,13 @@ fun QuotePreviewDialog(
 fun QuoteCardView(card: QuoteCard, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = androidx.compose.ui.graphics.Color(0xFFFAF7F2),
+        color = androidx.compose.ui.graphics.Color(0xFFF6F0E1),
         shadowElevation = 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .border(
                 width = 1.5.dp,
-                color = androidx.compose.ui.graphics.Color(0xFFB85A3A).copy(alpha = 0.45f),
+                color = androidx.compose.ui.graphics.Color(0xFFD4A843).copy(alpha = 0.45f),
                 shape = RoundedCornerShape(20.dp)
             )
     ) {
@@ -255,7 +255,7 @@ fun QuoteCardView(card: QuoteCard, modifier: Modifier = Modifier) {
                 Text(
                     text = "«${card.text}»",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = androidx.compose.ui.graphics.Color(0xFF1E2028)
+                    color = androidx.compose.ui.graphics.Color(0xFF1E2829)
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -268,8 +268,82 @@ fun QuoteCardView(card: QuoteCard, modifier: Modifier = Modifier) {
                     }
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = androidx.compose.ui.graphics.Color(0xFFB85A3A)
+                color = androidx.compose.ui.graphics.Color(0xFFD4A843)
             )
         }
+    }
+}
+
+/**
+ * Renders one table record as an elegant shareable card image in the
+ * Waraq Editorial identity (warm ivory, forest slate, emerald, gold),
+ * right-aligned for Arabic content.
+ */
+object RecordCardFactory {
+
+    fun renderRecordImage(
+        title: String,
+        pairs: List<Pair<String, String>>,
+        rtl: Boolean
+    ): Bitmap {
+        val width = 1080
+        val padding = 72f
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x1E, 0x28, 0x29)
+            textSize = 54f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = if (rtl) Paint.Align.RIGHT else Paint.Align.LEFT
+        }
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x0D, 0x8A, 0x6F)
+            textSize = 42f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = if (rtl) Paint.Align.RIGHT else Paint.Align.LEFT
+        }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0x1E, 0x28, 0x29)
+            textSize = 46f
+            textAlign = if (rtl) Paint.Align.RIGHT else Paint.Align.LEFT
+        }
+        val rowHeight = 118f
+        val height = (padding * 2 + 110f + pairs.size * rowHeight)
+            .toInt().coerceAtLeast(480)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(0xF6, 0xF0, 0xE1))
+        val accent = Paint().apply { color = Color.rgb(0x0D, 0x8A, 0x6F) }
+        canvas.drawRect(RectF(0f, 0f, width.toFloat(), 18f), accent)
+        val gold = Paint().apply { color = Color.rgb(0xD4, 0xA8, 0x43) }
+        canvas.drawRect(RectF(0f, 18f, width.toFloat(), 26f), gold)
+        val x = if (rtl) width - padding else padding
+        var y = padding + 54f
+        canvas.drawText(title, x, y, titlePaint)
+        y += 70f
+        val linePaint = Paint().apply { color = Color.rgb(0xE3, 0xD9, 0xC4) }
+        for ((name, value) in pairs) {
+            canvas.drawText(name, x, y + 42f, namePaint)
+            canvas.drawText(value, x, y + 96f, valuePaint)
+            canvas.drawRect(
+                RectF(padding, y + rowHeight - 8f, width - padding, y + rowHeight - 6f),
+                linePaint
+            )
+            y += rowHeight
+        }
+        return bitmap
+    }
+
+    fun saveRecordImage(
+        title: String,
+        pairs: List<Pair<String, String>>,
+        rtl: Boolean,
+        dir: File
+    ): File {
+        dir.mkdirs()
+        val file = File(dir, "waraq-record-${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { out ->
+            renderRecordImage(title, pairs, rtl)
+                .compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return file
     }
 }

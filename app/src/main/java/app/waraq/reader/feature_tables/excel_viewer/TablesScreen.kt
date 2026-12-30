@@ -2,10 +2,13 @@ package app.waraq.reader.feature_tables.excel_viewer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -146,7 +151,9 @@ fun TableResultCard(
     onCopyTable: (TableExportFormat, List<List<String>>) -> Unit,
     onShareTable: (List<List<String>>) -> Unit,
     modifier: Modifier = Modifier,
-    fullHeight: Boolean = false
+    fullHeight: Boolean = false,
+    onShareRecordImage: (String, List<Pair<String, String>>, Boolean) -> Unit =
+        { _, _, _ -> }
 ) {
     TableResultCard(
         title = title,
@@ -154,16 +161,18 @@ fun TableResultCard(
         onCopyTable = onCopyTable,
         onShareTable = onShareTable,
         modifier = modifier,
-        fullHeight = fullHeight
+        fullHeight = fullHeight,
+        onShareRecordImage = onShareRecordImage
     )
 }
 
 /**
- * Professional sheet card: sheet tabs, instant search with match count,
- * smart sort + numeric stats from the header, frozen header row and
- * first column, auto-fit widths, cell preview with copy cell/row, and
- * copy/share as text/Markdown/CSV/TSV with a filtered-only option.
- * Fills the available height; the grid virtualizes 10,000+ rows.
+ * Professional sheet card (v4.1): sheet tabs, instant search, smart
+ * sort, frozen header, optional pinned first column (default only when
+ * narrow, capped at 38% of the screen), smart RTL/LTR from content,
+ * quick-filter chips, per-column statistics (min/max/sum/avg/count),
+ * vertical record view on long-press, pinned comparison row, cell
+ * preview, and copy/share with a filtered-only option.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -175,22 +184,48 @@ fun TableResultCard(
     modifier: Modifier = Modifier,
     fullHeight: Boolean = false,
     initialQuery: String = "",
-    initialCellPreview: Pair<Int, Int>? = null
+    initialCellPreview: Pair<Int, Int>? = null,
+    initialRecordIndex: Int? = null,
+    initialStatsColumn: Int? = null,
+    onShareRecordImage: (String, List<Pair<String, String>>, Boolean) -> Unit =
+        { _, _, _ -> }
 ) {
     var sheetIndex by remember(sheets) { mutableIntStateOf(0) }
     val sheet = sheets.getOrNull(sheetIndex) ?: sheets.firstOrNull()
         ?: SheetData("", emptyList())
     val rows = sheet.rows
+    val header = rows.firstOrNull().orEmpty()
     var query by remember(sheet) { mutableStateOf(initialQuery) }
     var sortColumn by remember(sheet) { mutableIntStateOf(-1) }
     var sortAscending by remember(sheet) { mutableStateOf(true) }
-    var exportFiltered by remember(sheet) { mutableStateOf(false) }
-    var cellPreview by remember(sheet) {
-        mutableStateOf(initialCellPreview)
+    var statsColumn by remember(sheet) {
+        mutableIntStateOf(initialStatsColumn ?: -1)
     }
+    var exportFiltered by remember(sheet) { mutableStateOf(false) }
+    var cellPreview by remember(sheet) { mutableStateOf(initialCellPreview) }
+    var recordIndex by remember(sheet) { mutableStateOf(initialRecordIndex) }
+    var pinnedRow by remember(sheet) { mutableStateOf<List<String>?>(null) }
+    val widthsDp = remember(rows) { TableGridLogic.columnWidthsDp(rows) }
+    var pinFirstColumn by remember(sheet) {
+        mutableStateOf(
+            TableGridLogic.defaultPinFirstColumn(widthsDp.firstOrNull() ?: 0)
+        )
+    }
+    val autoRtl = remember(rows) { TableGridLogic.isArabicSheet(rows) }
+    var rtlOverride by remember(sheet) { mutableStateOf<Boolean?>(null) }
+    val tableRtl = rtlOverride ?: autoRtl
+    val quickFilter = remember(rows) { TableGridLogic.quickFilterColumn(rows) }
+    var quickValue by remember(sheet) { mutableStateOf<String?>(null) }
 
-    val filteredBody = remember(rows, query) {
-        TableGridLogic.filterRows(rows, query)
+    val filteredBody = remember(rows, query, quickFilter, quickValue) {
+        val searched = TableGridLogic.filterRows(rows, query)
+        val value = quickValue
+        val column = quickFilter?.first
+        if (value != null && column != null) {
+            searched.filter { it.getOrElse(column) { "" }.trim() == value }
+        } else {
+            searched
+        }
     }
     val visibleBody = remember(filteredBody, sortColumn, sortAscending) {
         if (sortColumn >= 0) {
@@ -199,11 +234,14 @@ fun TableResultCard(
             filteredBody
         }
     }
-    val stats = remember(rows, sortColumn) {
-        if (sortColumn >= 0) TableGridLogic.columnStats(rows, sortColumn) else null
+    val stats = remember(rows, statsColumn) {
+        if (statsColumn >= 0) TableGridLogic.columnStats(rows, statsColumn)
+        else null
     }
-    val exportRows = remember(rows, visibleBody, exportFiltered, query) {
-        if (exportFiltered && query.isNotBlank() && rows.isNotEmpty()) {
+    val exportRows = remember(rows, visibleBody, exportFiltered, query, quickValue) {
+        if (exportFiltered && (query.isNotBlank() || quickValue != null) &&
+            rows.isNotEmpty()
+        ) {
             listOf(rows.first()) + visibleBody
         } else {
             rows
@@ -243,7 +281,38 @@ fun TableResultCard(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            // Table toolbar: pin first column + direction override.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = pinFirstColumn,
+                    onClick = { pinFirstColumn = !pinFirstColumn },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (pinFirstColumn) R.string.unpin_first_column
+                                else R.string.pin_first_column
+                            )
+                        )
+                    }
+                )
+                FilterChip(
+                    selected = tableRtl,
+                    onClick = { rtlOverride = !tableRtl },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (tableRtl) R.string.table_direction_rtl
+                                else R.string.table_direction_ltr
+                            )
+                        )
+                    }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -251,7 +320,7 @@ fun TableResultCard(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (query.isNotBlank()) {
+            if (query.isNotBlank() || quickValue != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (visibleBody.isEmpty()) {
@@ -263,25 +332,58 @@ fun TableResultCard(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            stats?.let { columnStats ->
-                Spacer(Modifier.height(6.dp))
+            quickFilter?.let { (_, values) ->
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = stringResource(
-                        R.string.table_stats,
-                        TableGridLogic.formatNumber(columnStats.sum),
-                        TableGridLogic.formatNumber(columnStats.average),
-                        columnStats.count
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary
+                    text = stringResource(R.string.quick_filter),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(4.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lazyItems(values) { value ->
+                        FilterChip(
+                            selected = quickValue == value,
+                            onClick = {
+                                quickValue = if (quickValue == value) null else value
+                            },
+                            label = { Text(value) }
+                        )
+                    }
+                }
+            }
+            stats?.let { columnStats ->
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.table_stats_full,
+                            TableGridLogic.formatNumber(columnStats.min),
+                            TableGridLogic.formatNumber(columnStats.max),
+                            TableGridLogic.formatNumber(columnStats.sum),
+                            TableGridLogic.formatNumber(columnStats.average),
+                            columnStats.count
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
             TableGrid(
-                header = rows.firstOrNull().orEmpty(),
+                header = header,
                 body = visibleBody,
                 sortColumn = sortColumn,
                 sortAscending = sortAscending,
+                pinFirstColumn = pinFirstColumn,
+                tableRtl = tableRtl,
+                pinnedRow = pinnedRow,
+                onUnpinRow = { pinnedRow = null },
                 onHeaderClick = { column ->
                     if (sortColumn == column) {
                         sortAscending = !sortAscending
@@ -290,14 +392,18 @@ fun TableResultCard(
                         sortAscending = true
                     }
                 },
+                onStatsClick = { column ->
+                    statsColumn = if (statsColumn == column) -1 else column
+                },
                 onCellClick = { rowIndex, column ->
                     cellPreview = rowIndex to column
                 },
+                onRowLongPress = { rowIndex -> recordIndex = rowIndex },
                 fullHeight = fullHeight,
                 modifier = if (fullHeight) Modifier.weight(1f) else Modifier
             )
             Spacer(Modifier.height(14.dp))
-            if (query.isNotBlank()) {
+            if (query.isNotBlank() || quickValue != null) {
                 FilterChip(
                     selected = exportFiltered,
                     onClick = { exportFiltered = !exportFiltered },
@@ -334,19 +440,14 @@ fun TableResultCard(
         }
     }
 
-
     cellPreview?.let { (rowIndex, column) ->
         val row = visibleBody.getOrNull(rowIndex)
         val cell = row?.getOrElse(column) { "" }.orEmpty()
         val clipboard = LocalClipboardManager.current
-        // Inline floating card (not a separate dialog window): captures
-        // in previews and keeps the grid visible behind the preview.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f)
-                )
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f))
                 .clickable { cellPreview = null },
             contentAlignment = Alignment.Center
         ) {
@@ -364,18 +465,12 @@ fun TableResultCard(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = rows.firstOrNull()?.getOrElse(column) { "" }
-                            ?.ifBlank {
-                                stringResource(R.string.cell_preview_title)
-                            }
-                            ?: stringResource(R.string.cell_preview_title),
+                        text = header.getOrElse(column) { "" }
+                            .ifBlank { stringResource(R.string.cell_preview_title) },
                         style = MaterialTheme.typography.titleLarge
                     )
                     SelectionContainer {
-                        Text(
-                            text = cell,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        Text(text = cell, style = MaterialTheme.typography.bodyLarge)
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -393,8 +488,117 @@ fun TableResultCard(
                             )
                             cellPreview = null
                         }) { Text(stringResource(R.string.copy_row)) }
+                        OutlinedButton(onClick = {
+                            recordIndex = rowIndex
+                            cellPreview = null
+                        }) { Text(stringResource(R.string.record_view)) }
                         OutlinedButton(onClick = { cellPreview = null }) {
                             Text(stringResource(R.string.cancel))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    recordIndex?.let { index ->
+        val row = visibleBody.getOrNull(index)
+        if (row != null) {
+            val clipboard = LocalClipboardManager.current
+            val pairs = remember(header, row) {
+                val width = maxOf(header.size, row.size)
+                (0 until width).map { column ->
+                    header.getOrElse(column) { "" }
+                        .ifBlank { (column + 1).toString() } to
+                        row.getOrElse(column) { "" }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f))
+                    .clickable { recordIndex = null },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                        .clickable { }
+                ) {
+                    Column(
+                        Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.record_of, index + 1, visibleBody.size
+                                ),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    recordIndex = (index - 1).coerceAtLeast(0)
+                                },
+                                enabled = index > 0
+                            ) { Text(stringResource(R.string.previous_page)) }
+                            OutlinedButton(
+                                onClick = {
+                                    recordIndex = (index + 1)
+                                        .coerceAtMost(visibleBody.lastIndex)
+                                },
+                                enabled = index < visibleBody.lastIndex
+                            ) { Text(stringResource(R.string.next_page)) }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            lazyItems(pairs) { (name, value) ->
+                                Column {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            text = value,
+                                            style = MaterialTheme.typography.bodyLarge
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(onClick = {
+                                clipboard.setText(
+                                    AnnotatedString(
+                                        TableGridLogic.recordText(header, row)
+                                    )
+                                )
+                            }) { Text(stringResource(R.string.copy_record)) }
+                            OutlinedButton(onClick = {
+                                pinnedRow = row
+                                recordIndex = null
+                            }) { Text(stringResource(R.string.pin_row)) }
+                            Button(onClick = {
+                                onShareRecordImage(title, pairs, tableRtl)
+                            }) { Text(stringResource(R.string.share_record_image)) }
+                            OutlinedButton(onClick = { recordIndex = null }) {
+                                Text(stringResource(R.string.cancel))
+                            }
                         }
                     }
                 }
@@ -405,10 +609,11 @@ fun TableResultCard(
 }
 
 /**
- * Virtualized grid for 10,000+ rows: LazyColumn composes only visible
- * rows, the header row is frozen above the body, the first column is
- * frozen at the start, and one shared horizontal scroll state keeps
- * header and body in sync. Column widths auto-fit from a bounded sample.
+ * Virtualized grid for 10,000+ rows. Header frozen above the body;
+ * first column optionally pinned at the start edge (right in RTL,
+ * left in LTR) with a 1.5dp divider, capped at 38% of the width.
+ * One shared horizontal scroll state keeps header and body in sync.
+ * Long-press a row for the vertical record view.
  */
 @Composable
 fun TableGrid(
@@ -419,7 +624,13 @@ fun TableGrid(
     onHeaderClick: (Int) -> Unit,
     onCellClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
-    fullHeight: Boolean = false
+    fullHeight: Boolean = false,
+    pinFirstColumn: Boolean = true,
+    tableRtl: Boolean = false,
+    pinnedRow: List<String>? = null,
+    onUnpinRow: () -> Unit = {},
+    onStatsClick: (Int) -> Unit = {},
+    onRowLongPress: (Int) -> Unit = {}
 ) {
     if (header.isEmpty() && body.isEmpty()) return
     val width = maxOf(header.size, body.maxOfOrNull { it.size } ?: 0)
@@ -429,78 +640,138 @@ fun TableGrid(
             .ifEmpty { List(width) { 104.dp } }
     }
     val horizontalState = rememberScrollState()
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(
+    val direction = if (tableRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
         ) {
-            // Frozen header: first cell pinned, the rest scrolls with body.
-            Row(
-                modifier = Modifier.background(
-                    MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                if (width > 0) {
-                    HeaderCell(
-                        text = header.getOrElse(0) { "" },
-                        width = widths.getOrElse(0) { 104.dp },
-                        sorted = sortColumn == 0,
-                        ascending = sortAscending,
-                        onClick = { onHeaderClick(0) }
+            val availableDp = maxWidth.value.toInt()
+            val pinnedWidth = TableGridLogic.pinnedColumnWidthDp(
+                widths.firstOrNull()?.value?.toInt() ?: 104, availableDp
+            ).dp
+            Column {
+                // Frozen header.
+                Row(
+                    modifier = Modifier.background(
+                        MaterialTheme.colorScheme.primaryContainer
                     )
-                }
-                Row(modifier = Modifier.horizontalScroll(horizontalState)) {
-                    for (column in 1 until width) {
+                ) {
+                    if (pinFirstColumn && width > 0) {
                         HeaderCell(
-                            text = header.getOrElse(column) { "" },
-                            width = widths.getOrElse(column) { 104.dp },
-                            sorted = sortColumn == column,
+                            text = header.getOrElse(0) { "" },
+                            width = pinnedWidth,
+                            sorted = sortColumn == 0,
                             ascending = sortAscending,
-                            onClick = { onHeaderClick(column) }
+                            onClick = { onHeaderClick(0) },
+                            onStatsClick = { onStatsClick(0) },
+                            dividerEnd = true
+                        )
+                    }
+                    Row(modifier = Modifier.horizontalScroll(horizontalState)) {
+                        val start = if (pinFirstColumn) 1 else 0
+                        for (column in start until width) {
+                            HeaderCell(
+                                text = header.getOrElse(column) { "" },
+                                width = widths.getOrElse(column) { 104.dp },
+                                sorted = sortColumn == column,
+                                ascending = sortAscending,
+                                onClick = { onHeaderClick(column) },
+                                onStatsClick = { onStatsClick(column) }
+                            )
+                        }
+                    }
+                }
+                // Pinned comparison row, directly under the header.
+                pinnedRow?.let { pinned ->
+                    Row(
+                        modifier = Modifier.background(
+                            MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (pinFirstColumn && width > 0) {
+                            GridCell(
+                                text = pinned.getOrElse(0) { "" },
+                                width = pinnedWidth,
+                                bold = true,
+                                dividerEnd = true,
+                                onClick = {},
+                                onLongPress = {}
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(horizontalState),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val start = if (pinFirstColumn) 1 else 0
+                            for (column in start until width) {
+                                GridCell(
+                                    text = pinned.getOrElse(column) { "" },
+                                    width = widths.getOrElse(column) { 104.dp },
+                                    bold = true,
+                                    onClick = {},
+                                    onLongPress = {}
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.unpin_row),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable(onClick = onUnpinRow)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
                 }
-            }
-            LazyColumn(
-                modifier = if (fullHeight) {
-                    Modifier.fillMaxSize()
-                } else {
-                    // Embedded in a scrolling document (DOCX table):
-                    // bounded height avoids nested-scroll crashes.
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                }
-            ) {
-                itemsIndexed(
-                    items = body,
-                    key = { index, _ -> index }
-                ) { rowIndex, row ->
-                    Row(
-                        modifier = Modifier.background(
-                            if (rowIndex % 2 == 0) {
-                                MaterialTheme.colorScheme.surface
-                            } else {
-                                MaterialTheme.colorScheme.background
-                            }
-                        )
-                    ) {
-                        if (width > 0) {
-                            GridCell(
-                                text = row.getOrElse(0) { "" },
-                                width = widths.getOrElse(0) { 104.dp },
-                                bold = true,
-                                onClick = { onCellClick(rowIndex, 0) }
+                LazyColumn(
+                    modifier = if (fullHeight) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                    }
+                ) {
+                    itemsIndexed(
+                        items = body,
+                        key = { index, _ -> index }
+                    ) { rowIndex, row ->
+                        Row(
+                            modifier = Modifier.background(
+                                if (rowIndex % 2 == 0) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    MaterialTheme.colorScheme.background
+                                }
                             )
-                        }
-                        Row(modifier = Modifier.horizontalScroll(horizontalState)) {
-                            for (column in 1 until width) {
+                        ) {
+                            if (pinFirstColumn && width > 0) {
                                 GridCell(
-                                    text = row.getOrElse(column) { "" },
-                                    width = widths.getOrElse(column) { 104.dp },
-                                    bold = false,
-                                    onClick = { onCellClick(rowIndex, column) }
+                                    text = row.getOrElse(0) { "" },
+                                    width = pinnedWidth,
+                                    bold = true,
+                                    dividerEnd = true,
+                                    onClick = { onCellClick(rowIndex, 0) },
+                                    onLongPress = { onRowLongPress(rowIndex) }
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(horizontalState)
+                            ) {
+                                val start = if (pinFirstColumn) 1 else 0
+                                for (column in start until width) {
+                                    GridCell(
+                                        text = row.getOrElse(column) { "" },
+                                        width = widths.getOrElse(column) { 104.dp },
+                                        bold = false,
+                                        onClick = { onCellClick(rowIndex, column) },
+                                        onLongPress = { onRowLongPress(rowIndex) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -516,14 +787,23 @@ private fun HeaderCell(
     width: Dp,
     sorted: Boolean,
     ascending: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onStatsClick: () -> Unit = {},
+    dividerEnd: Boolean = false
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .width(width)
-            .border(0.5.dp, MaterialTheme.colorScheme.outline)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .border(
+                width = if (dividerEnd) 1.5.dp else 0.5.dp,
+                color = if (dividerEnd) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                }
+            )
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = if (sorted) {
@@ -533,23 +813,47 @@ private fun HeaderCell(
             },
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
-            maxLines = 2
+            maxLines = 2,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onClick)
+                .padding(vertical = 3.dp)
+        )
+        Text(
+            text = "Σ",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onStatsClick)
+                .padding(horizontal = 6.dp, vertical = 3.dp)
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridCell(
     text: String,
     width: Dp,
     bold: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongPress: () -> Unit = {},
+    dividerEnd: Boolean = false
 ) {
     Box(
         modifier = Modifier
             .width(width)
-            .border(0.5.dp, MaterialTheme.colorScheme.outline)
-            .clickable(onClick = onClick)
+            .border(
+                width = if (dividerEnd) 1.5.dp else 0.5.dp,
+                color = if (dividerEnd) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                }
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(

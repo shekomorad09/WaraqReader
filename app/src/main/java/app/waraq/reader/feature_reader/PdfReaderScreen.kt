@@ -5,6 +5,11 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -28,9 +33,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -67,6 +74,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.requiredSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -114,7 +122,9 @@ fun PdfReaderScreen(
     initialOffsetY: Float = 0f,
     onDeepProgress: (page: Int, total: Int, scale: Float, offsetY: Float) -> Unit =
         { _, _, _, _ -> },
-    onSearchText: (String) -> List<SearchHit> = { emptyList() }
+    onSearchText: (String) -> List<SearchHit> = { emptyList() },
+    previewLoupe: Boolean = false,
+    previewFilmstrip: Boolean = false
 ) {
     val context = LocalContext.current
     var immersive by remember(uri) { mutableStateOf(!forceToolbarVisible) }
@@ -130,7 +140,12 @@ fun PdfReaderScreen(
     var currentScale by remember { mutableFloatStateOf(initialScale) }
     var currentOffsetY by remember { mutableFloatStateOf(initialOffsetY) }
     var fitSignal by remember { mutableStateOf(0) }
+    var showFilmstrip by remember { mutableStateOf(previewFilmstrip) }
+    var columnSnap by remember { mutableStateOf(PdfColumnSnap.OFF) }
     val scope = rememberCoroutineScope()
+    val paceStore = remember(context) { ReadingPaceStore(context) }
+    var pageEnteredAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var pace by remember { mutableStateOf<ReadingPaceLogic.Pace?>(null) }
 
     val sessionState = produceState<PdfSession?>(initialValue = null, uri) {
         if (previewBitmap != null) return@produceState
@@ -164,7 +179,14 @@ fun PdfReaderScreen(
             lastSeenPage = currentPage
             currentScale = 1f
             currentOffsetY = 0f
+            if (previewBitmap == null) {
+                val seconds =
+                    (System.currentTimeMillis() - pageEnteredAt) / 1000
+                paceStore.recordPage(seconds)
+            }
+            pageEnteredAt = System.currentTimeMillis()
         }
+        pace = paceStore.pace((pageCount - currentPage - 1).coerceAtLeast(0))
     }
 
     LaunchedEffect(currentPage, pageCount, currentScale, currentOffsetY) {
@@ -199,6 +221,9 @@ fun PdfReaderScreen(
                     initialScale = if (page == initialPage) initialScale else 1f,
                     initialOffsetY = if (page == initialPage) initialOffsetY else 0f,
                     fitSignal = fitSignal,
+                    columnSnap = if (page == currentPage) columnSnap
+                    else PdfColumnSnap.OFF,
+                    previewLoupe = previewLoupe && page == currentPage,
                     onTransformChange = { newScale, _, newOffsetY ->
                         if (page == currentPage) {
                             currentScale = newScale
@@ -226,12 +251,14 @@ fun PdfReaderScreen(
             }
         }
 
-        if (!immersive) {
-            // Slim title row + ONE floating toolbar: nothing else crowds
-            // the reading surface.
+        AnimatedVisibility(
+            visible = !immersive,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .background(
                         MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
@@ -252,13 +279,47 @@ fun PdfReaderScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                // Tap the page indicator for the filmstrip scrubber.
                 Text(
                     text = stringResource(R.string.page_of, currentPage + 1, pageCount),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showFilmstrip = !showFilmstrip }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
+        }
 
+        AnimatedVisibility(
+            visible = !immersive && showFilmstrip && pageCount > 0,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 92.dp)
+        ) {
+            FilmstripScrubber(
+                session = session,
+                previewBitmap = previewBitmap,
+                pageCount = pageCount,
+                currentPage = currentPage,
+                onPageSelected = { page ->
+                    showFilmstrip = false
+                    scope.launch { pagerState.animateScrollToPage(page) }
+                }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = !immersive,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 20.dp)
+        ) {
             FloatingReaderToolbar(
                 onSearch = { showSearch = true },
                 onQuote = { cropMode = true },
@@ -273,31 +334,37 @@ fun PdfReaderScreen(
                             R.string.pdf_quote_summary, title, currentPage + 1, pageCount
                         )
                     )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 20.dp)
+                }
             )
         }
 
-        if (PdfPagerArbitration.isZoomed(currentScale) && !cropMode) {
+        // v4.1 critical fix: the zoom/navigation bar also hides in
+        // immersive mode (it used to float over the text), is slimmer,
+        // and sits directly above the floating toolbar.
+        AnimatedVisibility(
+            visible = !immersive &&
+                PdfPagerArbitration.isZoomed(currentScale) && !cropMode &&
+                !showFilmstrip,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 92.dp)
+        ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(18.dp)
-                    )
+                modifier = Modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(18.dp)
+                )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -308,7 +375,9 @@ fun PdfReaderScreen(
                             }
                         },
                         enabled = currentPage > 0,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = androidx.compose.foundation.layout
+                            .PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(stringResource(R.string.previous_page))
                     }
@@ -319,7 +388,9 @@ fun PdfReaderScreen(
                     )
                     OutlinedButton(
                         onClick = { fitSignal++ },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = androidx.compose.foundation.layout
+                            .PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(stringResource(R.string.zoom_fit))
                     }
@@ -332,7 +403,9 @@ fun PdfReaderScreen(
                             }
                         },
                         enabled = currentPage < pageCount - 1,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = androidx.compose.foundation.layout
+                            .PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(stringResource(R.string.next_page))
                     }
@@ -447,6 +520,67 @@ fun PdfReaderScreen(
                             text = stringResource(R.string.pdf_autocrop),
                             style = MaterialTheme.typography.bodyLarge
                         )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = autoCrop,
+                            onClick = { autoCrop = !autoCrop },
+                            label = { Text(stringResource(R.string.smart_trim)) }
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.column_snap),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            PdfColumnSnap.OFF to R.string.column_off,
+                            PdfColumnSnap.RIGHT to R.string.column_right,
+                            PdfColumnSnap.LEFT to R.string.column_left
+                        ).forEach { (snap, label) ->
+                            FilterChip(
+                                selected = columnSnap == snap,
+                                onClick = { columnSnap = snap },
+                                label = { Text(stringResource(label)) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.smart_loupe_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    pace?.let { currentPace ->
+                        Text(
+                            text = stringResource(R.string.reading_pace),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        if (currentPace.averageSecondsPerPage > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.pace_today, currentPace.pagesToday
+                                ) + " · " + stringResource(
+                                    R.string.pace_average,
+                                    currentPace.averageSecondsPerPage
+                                ) + (currentPace.minutesLeft?.let {
+                                    " · " + stringResource(R.string.pace_remaining, it)
+                                } ?: ""),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.pace_none),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     OutlinedButton(onClick = onToggleAppearance) {
                         Text(stringResource(R.string.appearance))
@@ -694,7 +828,9 @@ private fun PdfPage(
     initialScale: Float = 1f,
     initialOffsetY: Float = 0f,
     fitSignal: Int = 0,
-    onTransformChange: (Float, Float, Float) -> Unit = { _, _, _ -> }
+    onTransformChange: (Float, Float, Float) -> Unit = { _, _, _ -> },
+    columnSnap: PdfColumnSnap = PdfColumnSnap.OFF,
+    previewLoupe: Boolean = false
 ) {
     // Fast first paint at low resolution, then the full render replaces it.
     val bitmapState = produceState<Bitmap?>(initialValue = previewBitmap, session, pageIndex) {
@@ -762,9 +898,29 @@ private fun PdfPage(
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         var dragStart by remember { mutableStateOf<Offset?>(null) }
         var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+        var loupeAt by remember(pageIndex, previewLoupe) {
+            mutableStateOf(
+                if (previewLoupe) Offset(baseWidth * 0.5f, baseHeight * 0.42f)
+                else null
+            )
+        }
 
         LaunchedEffect(scale, offsetX, offsetY) {
             onTransformChange(scale, offsetX, offsetY)
+        }
+        LaunchedEffect(columnSnap, baseWidth, baseHeight) {
+            if (columnSnap != PdfColumnSnap.OFF) {
+                val (snapScale, snapX, snapY) = PdfColumnSnapLogic.snapTransform(
+                    column = columnSnap,
+                    baseWidth = baseWidth,
+                    baseHeight = baseHeight,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH
+                )
+                scale = snapScale
+                offsetX = snapX
+                offsetY = snapY
+            }
         }
         LaunchedEffect(fitSignal) {
             if (fitSignal > 0) {
@@ -949,6 +1105,19 @@ private fun PdfPage(
                             }
                             .pointerInput(pageIndex, baseWidth, baseHeight) {
                                 detectTapGestures(
+                                    // Smart Loupe arbitration: a long
+                                    // press shows the 2.5x loupe and
+                                    // consumes nothing else; releasing
+                                    // hides it. Tap/double-tap/pan/pinch
+                                    // keep their v4 behaviour because
+                                    // the loupe only appears after the
+                                    // long-press timeout and never
+                                    // changes page scale or offset.
+                                    onPress = {
+                                        tryAwaitRelease()
+                                        loupeAt = null
+                                    },
+                                    onLongPress = { press -> loupeAt = press },
                                     onTap = { onTap() },
                                     onDoubleTap = { tap ->
                                         val (newScale, newX, newY) =
@@ -979,6 +1148,50 @@ private fun PdfPage(
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize()
             )
+            loupeAt?.let { touch ->
+                val diameterDp = 150.dp
+                val diameterPx = with(density) { diameterDp.toPx() } / scale
+                val (tx, ty) = PdfLoupe.loupeTranslation(
+                    touchX = touch.x,
+                    touchY = touch.y,
+                    loupeDiameterPx = diameterPx,
+                    currentScale = 1f
+                )
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (touch.x - diameterPx / 2f).roundToInt(),
+                                (touch.y - diameterPx * 1.15f).roundToInt()
+                            )
+                        }
+                        .size(with(density) { diameterPx.toDp() })
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            width = 2.dp,
+                            color = MaterialTheme.colorScheme.secondary,
+                            shape = CircleShape
+                        )
+                ) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        colorFilter = colorFilter,
+                        modifier = Modifier
+                            .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                            .requiredSize(
+                                width = with(density) {
+                                    (baseWidth * PdfLoupe.LOUPE_SCALE).toDp()
+                                },
+                                height = with(density) {
+                                    (baseHeight * PdfLoupe.LOUPE_SCALE).toDp()
+                                }
+                            )
+                    )
+                }
+            }
             val start = dragStart
             val current = dragCurrent
             if (cropMode && start != null && current != null) {
@@ -1110,6 +1323,104 @@ private fun ReferencePeekCard(
 }
 
 /**
+ * Filmstrip scrubber: low-resolution page thumbnails loaded on demand
+ * (only composed items render) and dropped from memory when scrolled
+ * away or closed — nothing is cached beyond the visible strip.
+ */
+@Composable
+private fun FilmstripScrubber(
+    session: PdfSession?,
+    previewBitmap: Bitmap?,
+    pageCount: Int,
+    currentPage: Int,
+    onPageSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(20.dp)
+            )
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = stringResource(R.string.filmstrip_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(pageCount) { page ->
+                    val thumbState = produceState<Bitmap?>(
+                        initialValue = previewBitmap, session, page
+                    ) {
+                        if (previewBitmap != null) {
+                            value = previewBitmap
+                            return@produceState
+                        }
+                        val active = session ?: return@produceState
+                        value = withContext(Dispatchers.IO) {
+                            runCatching { active.renderThumbnail(page) }.getOrNull()
+                        }
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onPageSelected(page) }
+                            .padding(4.dp)
+                    ) {
+                        val thumb = thumbState.value
+                        Box(
+                            modifier = Modifier
+                                .size(width = 54.dp, height = 76.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(
+                                    width = if (page == currentPage) 2.dp else 0.5.dp,
+                                    color = if (page == currentPage) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    shape = RoundedCornerShape(8.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb.asImageBitmap(),
+                                    contentDescription = stringResource(
+                                        R.string.page_of, page + 1, pageCount
+                                    ),
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${page + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (page == currentPage) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * PdfRenderer session with an LruCache of exactly 3 pages, so memory stays
  * bounded on the 4 GB target device.
  */
@@ -1137,8 +1448,12 @@ class PdfSession(
     private fun renderAtWidth(index: Int, width: Int): Bitmap {
         val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
         try {
-            val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val (bitmapWidth, bitmapHeight) = PdfRenderSizing.bitmapSize(
+                page.width, page.height, width
+            )
+            val bitmap = Bitmap.createBitmap(
+                bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888
+            )
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             return bitmap
@@ -1155,14 +1470,14 @@ class PdfSession(
      */
     @Synchronized
     fun renderPageAtWidth(index: Int, width: Int): Bitmap {
-        val cappedWidth = width.coerceIn(200, PdfGestureArbitration.MAX_BITMAP_WIDTH)
         val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
         try {
-            val height = (cappedWidth.toFloat() * page.height / page.width)
-                .toInt()
-                .coerceIn(1, PdfGestureArbitration.MAX_BITMAP_HEIGHT)
+            // One unified scale factor: caps never stretch long pages.
+            val (bitmapWidth, bitmapHeight) = PdfRenderSizing.bitmapSize(
+                page.width, page.height, width.coerceAtLeast(200)
+            )
             val bitmap = Bitmap.createBitmap(
-                cappedWidth, height, Bitmap.Config.ARGB_8888
+                bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888
             )
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -1172,7 +1487,12 @@ class PdfSession(
         }
     }
 
+    /** Tiny uncached thumbnail for the filmstrip; caller drops it. */
+    @Synchronized
+    fun renderThumbnail(index: Int): Bitmap = renderAtWidth(index, THUMB_WIDTH)
+
     companion object {
+        const val THUMB_WIDTH = 180
         const val FULL_WIDTH = 1240
         const val QUICK_WIDTH = 620
     }

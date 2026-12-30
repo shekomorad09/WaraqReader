@@ -1,4 +1,4 @@
-# WaraqReader — ورق (v4)
+# WaraqReader — ورق (v4.1)
 
 A feather-light, read-only file reader for Android (Kotlin + Jetpack Compose + Material 3),
 Arabic (RTL) first-class alongside English (LTR), minSdk 28 (Galaxy M30s / Android 9).
@@ -11,9 +11,12 @@ Every user-facing string lives in `strings.xml` / `values-ar/strings.xml`.
   horizontal drag flips pages from anywhere on the page; while zoomed you pan
   freely and dragging past a clamped edge hands off to the neighbouring page.
   Double-tap zooms at the finger. One atomic bitmap per page (swapped in place
-  at higher resolution when zoom settles, capped at 2000×2800 px) — no tile
-  overlay. Auto-crop margins, warm/night/high-contrast filters, reference peek,
-  deep resume (page + scale + offset).
+  at higher resolution when zoom settles, capped at 2000×2800 px with one
+  unified scale factor so long pages never stretch) — no tile overlay.
+  Immersive mode hides every bar including zoom/navigation. Smart Loupe
+  (long-press 2.5× magnifier), filmstrip scrubber from the page indicator,
+  column snap, Smart Trim, local reading pace, warm/night/high-contrast
+  filters, reference peek, deep resume (page + scale + offset).
 - **DOCX / PPTX / XLSX / EPUB** — lightweight `ZipInputStream` + `XmlPullParser`
   parsers into a canonical Document IR. No Apache POI.
 - **DOC / XLS / PPT (legacy OLE2)** — a real lightweight CFBF parser
@@ -29,7 +32,10 @@ Every user-facing string lives in `strings.xml` / `values-ar/strings.xml`.
   (numeric incl. Arabic-Indic digits / date / text), numeric column statistics,
   frozen header row and first column, auto-fit column widths, cell preview with
   copy cell/row, and copy/share as text/Markdown/CSV/TSV with a filtered-only
-  option. The grid virtualizes 10,000+ rows.
+  option. The grid virtualizes 10,000+ rows. v4.1 adds smart RTL/LTR from
+  content, optional first-column pin (capped at 38% width), quick-filter
+  chips, min/max statistics from the header Σ, vertical record view on
+  long-press with copy/share-as-image, and a pinned comparison row.
 
 ## Opening files & continue reading
 
@@ -60,3 +66,10 @@ APK size is kept down with R8 minification, resource shrinking, no
 `material-icons-extended`, and `arm64-v8a` + `armeabi-v7a` ABI filters.
 GitHub Actions (`.github/workflows/build-apk.yml`) runs the tests, records
 the Arabic Roborazzi previews, builds the APK, and uploads all as artifacts.
+
+## Identity (v4.1 — Waraq Editorial)
+
+Forest Slate `#1E2829`, Warm Ivory `#F6F0E1`, Emerald Ribbon `#0D8A6F`,
+Antique Gold `#D4A843` across Material 3 light (Paper) and dark
+(Night Slate) themes, with an adaptive vector launcher icon (open ivory
+book, emerald bookmark ribbon, gold folded corner) plus monochrome.

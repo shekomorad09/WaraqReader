@@ -12,57 +12,65 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** v2 identity: ivory paper #FAF7F2, charcoal ink #1E2028, warm brick #B85A3A, sage #4F7768. */
+/**
+ * Waraq Editorial identity (v4.1): Forest Slate #1E2829, Warm Ivory
+ * #F6F0E1, Emerald Ribbon #0D8A6F, Antique Gold #D4A843.
+ */
 object WaraqColors {
-    val Paper = Color(0xFFFAF7F2)
-    val PaperCard = Color(0xFFFFFFFF)
-    val Ink = Color(0xFF1E2028)
-    val InkSoft = Color(0xFF5A5E6B)
-    val Teal = Color(0xFF4F7768)
-    val TealSoft = Color(0xFFE2EBE5)
-    val Terracotta = Color(0xFFB85A3A)
-    val CoralSoft = Color(0xFFF6E3D9)
-    val Line = Color(0xFFE7DFD2)
-    val NightPaper = Color(0xFF17181E)
-    val NightCard = Color(0xFF22242E)
-    val NightInk = Color(0xFFF2EBDD)
-    val NightSoft = Color(0xFFB9C2D4)
-    val NightLine = Color(0xFF383B49)
+    val ForestSlate = Color(0xFF1E2829)
+    val WarmIvory = Color(0xFFF6F0E1)
+    val PaperSoft = Color(0xFFFAF6EC)
+    val Emerald = Color(0xFF0D8A6F)
+    val EmeraldSoft = Color(0xFFD9EDE4)
+    val AntiqueGold = Color(0xFFD4A843)
+    val GoldSoft = Color(0xFFF3E5C3)
+    val InkSoft = Color(0xFF4A5557)
+    val Line = Color(0xFFE3D9C4)
+    val NightCard = Color(0xFF263334)
+    val NightIvory = Color(0xFFF0EADC)
+    val NightSoft = Color(0xFFB9C4BE)
+    val NightLine = Color(0xFF3A4A4B)
+    val EmeraldBright = Color(0xFF3EC6A5)
+    val GoldBright = Color(0xFFE3BC63)
 }
 
 private val LightScheme = lightColorScheme(
-    primary = WaraqColors.Teal,
+    primary = WaraqColors.Emerald,
     onPrimary = Color.White,
-    primaryContainer = WaraqColors.TealSoft,
-    onPrimaryContainer = WaraqColors.Ink,
-    secondary = WaraqColors.Terracotta,
-    onSecondary = Color.White,
-    secondaryContainer = WaraqColors.CoralSoft,
-    onSecondaryContainer = WaraqColors.Ink,
-    background = WaraqColors.Paper,
-    onBackground = WaraqColors.Ink,
-    surface = WaraqColors.PaperCard,
-    onSurface = WaraqColors.Ink,
-    surfaceVariant = WaraqColors.TealSoft,
+    primaryContainer = WaraqColors.EmeraldSoft,
+    onPrimaryContainer = WaraqColors.ForestSlate,
+    secondary = WaraqColors.AntiqueGold,
+    onSecondary = WaraqColors.ForestSlate,
+    secondaryContainer = WaraqColors.GoldSoft,
+    onSecondaryContainer = WaraqColors.ForestSlate,
+    tertiary = WaraqColors.ForestSlate,
+    onTertiary = WaraqColors.WarmIvory,
+    background = WaraqColors.PaperSoft,
+    onBackground = WaraqColors.ForestSlate,
+    surface = WaraqColors.WarmIvory,
+    onSurface = WaraqColors.ForestSlate,
+    surfaceVariant = WaraqColors.EmeraldSoft,
     onSurfaceVariant = WaraqColors.InkSoft,
     outline = WaraqColors.Line,
     outlineVariant = WaraqColors.Line
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF8FB8A6),
-    onPrimary = Color(0xFF062B2B),
-    primaryContainer = Color(0xFF2C443A),
-    onPrimaryContainer = WaraqColors.NightInk,
-    secondary = Color(0xFFD98A68),
-    onSecondary = Color(0xFF3A1708),
-    secondaryContainer = Color(0xFF4A2A1C),
-    onSecondaryContainer = WaraqColors.NightInk,
-    background = WaraqColors.NightPaper,
-    onBackground = WaraqColors.NightInk,
+    primary = WaraqColors.EmeraldBright,
+    onPrimary = Color(0xFF04231C),
+    primaryContainer = Color(0xFF12473B),
+    onPrimaryContainer = WaraqColors.NightIvory,
+    secondary = WaraqColors.GoldBright,
+    onSecondary = Color(0xFF33260A),
+    secondaryContainer = Color(0xFF4A3A16),
+    onSecondaryContainer = WaraqColors.NightIvory,
+    tertiary = WaraqColors.WarmIvory,
+    onTertiary = WaraqColors.ForestSlate,
+    background = WaraqColors.ForestSlate,
+    onBackground = WaraqColors.NightIvory,
     surface = WaraqColors.NightCard,
-    onSurface = WaraqColors.NightInk,
-    surfaceVariant = Color(0xFF2B2D38),
+    onSurface = WaraqColors.NightIvory,
+    surfaceVariant = Color(0xFF2E3F40),
     onSurfaceVariant = WaraqColors.NightSoft,
     outline = WaraqColors.NightLine,
     outlineVariant = WaraqColors.NightLine

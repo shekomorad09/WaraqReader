@@ -65,7 +65,9 @@ fun ReaderScreen(
     onCopyTable: (TableExportFormat, List<List<String>>) -> Unit,
     onShareTable: (List<List<String>>) -> Unit,
     modifier: Modifier = Modifier,
-    forceCoachBubble: Boolean = false
+    forceCoachBubble: Boolean = false,
+    onShareRecordImage: (String, List<Pair<String, String>>, Boolean) -> Unit =
+        { _, _, _ -> }
 ) {
     var selection by remember(content.title) { mutableStateOf("") }
     var chapterIndex by remember(content.title) { mutableIntStateOf(0) }
@@ -106,6 +108,7 @@ fun ReaderScreen(
                         sheets = content.sheets,
                         onCopyTable = onCopyTable,
                         onShareTable = onShareTable,
+                        onShareRecordImage = onShareRecordImage,
                         fullHeight = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -174,6 +177,7 @@ fun ReaderScreen(
                                 onSelectionChange = { selection = it },
                                 onCopyTable = onCopyTable,
                                 onShareTable = onShareTable,
+                                onShareRecordImage = onShareRecordImage,
                                 title = content.title
                             )
                         }
@@ -253,7 +257,9 @@ private fun IrBlockView(
     onSelectionChange: (String) -> Unit,
     onCopyTable: (TableExportFormat, List<List<String>>) -> Unit,
     onShareTable: (List<List<String>>) -> Unit,
-    title: String
+    title: String,
+    onShareRecordImage: (String, List<Pair<String, String>>, Boolean) -> Unit =
+        { _, _, _ -> }
 ) {
     when (block) {
         is IrBlock.Paragraph -> {
@@ -301,7 +307,8 @@ private fun IrBlockView(
             title = title,
             rows = block.rows,
             onCopyTable = onCopyTable,
-            onShareTable = onShareTable
+            onShareTable = onShareTable,
+            onShareRecordImage = onShareRecordImage
         )
         is IrBlock.SlideBlock -> Surface(
             shape = RoundedCornerShape(20.dp),

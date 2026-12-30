@@ -147,7 +147,13 @@ object TableGridLogic {
         }
     }
 
-    data class ColumnStats(val sum: Double, val average: Double, val count: Int)
+    data class ColumnStats(
+        val sum: Double,
+        val average: Double,
+        val count: Int,
+        val min: Double = 0.0,
+        val max: Double = 0.0
+    )
 
     /** Sum / average / count for a numeric column, null when not numeric. */
     fun columnStats(rows: List<List<String>>, column: Int): ColumnStats? {
@@ -161,7 +167,7 @@ object TableGridLogic {
         }
         if (numbers.size < nonBlank) return null // mixed content: not numeric
         val sum = numbers.sum()
-        return ColumnStats(sum, sum / numbers.size, numbers.size)
+        return ColumnStats(sum, sum / numbers.size, numbers.size, numbers.min(), numbers.max())
     }
 
     /**
@@ -219,4 +225,75 @@ object TableGridLogic {
         } else {
             "%.2f".format(value).trimEnd('0').trimEnd('.')
         }
+
+    /** Fraction (0..1) of letters that are Arabic in header + first rows. */
+    fun arabicLetterRatio(rows: List<List<String>>, sampleRows: Int = 11): Double {
+        var arabic = 0
+        var letters = 0
+        for (row in rows.take(sampleRows)) {
+            for (cell in row) {
+                for (ch in cell) {
+                    if (ch.isLetter()) {
+                        letters++
+                        if (ch in '\u0600'..'\u06FF' || ch in '\uFB50'..'\uFDFF' ||
+                            ch in '\uFE70'..'\uFEFF'
+                        ) arabic++
+                    }
+                }
+            }
+        }
+        return if (letters == 0) 0.0 else arabic.toDouble() / letters
+    }
+
+    /** True when the sheet content is majority Arabic (smart RTL). */
+    fun isArabicSheet(rows: List<List<String>>): Boolean =
+        arabicLetterRatio(rows) > 0.5
+
+    /** Default pin: only when the first column is narrow enough. */
+    fun defaultPinFirstColumn(firstColumnWidthDp: Int): Boolean =
+        firstColumnWidthDp <= 140
+
+    /** Pinned first column never eats more than 38% of a narrow screen. */
+    fun pinnedColumnWidthDp(widthDp: Int, availableWidthDp: Int): Int {
+        if (availableWidthDp <= 0) return widthDp
+        val cap = (availableWidthDp * 0.38f).toInt().coerceAtLeast(64)
+        return minOf(widthDp, cap)
+    }
+
+    /**
+     * Quick-filter candidates: the first text column holding 2..12
+     * distinct repeated values, or null. Returns column to values.
+     */
+    fun quickFilterColumn(rows: List<List<String>>): Pair<Int, List<String>>? {
+        if (rows.size < 3) return null
+        val width = rows.maxOf { it.size }
+        for (column in 0 until width) {
+            val values = rows.drop(1).map { it.getOrElse(column) { "" }.trim() }
+                .filter { it.isNotEmpty() }
+            if (values.isEmpty()) continue
+            if (values.all { parseNumber(it) != null }) continue
+            val distinct = values.distinct()
+            if (distinct.size in 2..12 && values.size > distinct.size) {
+                return column to distinct
+            }
+        }
+        return null
+    }
+
+    /** Rows whose [column] equals [value] (quick filter), header excluded. */
+    fun filterByValue(
+        rows: List<List<String>>,
+        column: Int,
+        value: String
+    ): List<List<String>> =
+        rows.drop(1).filter { it.getOrElse(column) { "" }.trim() == value }
+
+    /** Vertical record text: one "header: value" pair per line. */
+    fun recordText(header: List<String>, row: List<String>): String {
+        val width = maxOf(header.size, row.size)
+        return (0 until width).joinToString("\n") { column ->
+            val name = header.getOrElse(column) { "" }.ifBlank { (column + 1).toString() }
+            "$name: ${row.getOrElse(column) { "" }}"
+        }
+    }
 }
