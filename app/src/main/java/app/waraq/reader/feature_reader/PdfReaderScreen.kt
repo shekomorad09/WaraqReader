@@ -233,6 +233,9 @@ fun PdfReaderScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                    )
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -310,7 +313,7 @@ fun PdfReaderScreen(
                         Text(stringResource(R.string.previous_page))
                     }
                     Text(
-                        text = "%.1f×".format(currentScale),
+                        text = "%.1f×".format(java.util.Locale.US, currentScale),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

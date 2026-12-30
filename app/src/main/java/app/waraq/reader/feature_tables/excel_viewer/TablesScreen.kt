@@ -377,9 +377,9 @@ fun TableResultCard(
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(onClick = {
                             clipboard.setText(AnnotatedString(cell))
