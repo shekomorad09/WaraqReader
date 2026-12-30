@@ -186,45 +186,7 @@ fun QuotePreviewDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                // Elegant quote card: fixed ivory paper, ink text, brick
-                // accent — identical to the shared card image (v3).
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = androidx.compose.ui.graphics.Color(0xFFFAF7F2),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(18.dp)) {
-                        if (card.croppedImage != null) {
-                            Image(
-                                bitmap = card.croppedImage.asImageBitmap(),
-                                contentDescription = stringResource(R.string.crop_region),
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        if (card.text.isNotBlank()) {
-                            Text(
-                                text = "«${card.text}»",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = androidx.compose.ui.graphics.Color(0xFF1E2028)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        Text(
-                            text = buildString {
-                                append(stringResource(R.string.quote_card_from, card.bookTitle))
-                                card.pageNumber?.let {
-                                    append(" · ")
-                                    append(stringResource(R.string.quote_card_page, it))
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = androidx.compose.ui.graphics.Color(0xFFB85A3A)
-                        )
-                    }
-                }
+                QuoteCardView(card)
             }
         },
         confirmButton = {
@@ -249,4 +211,50 @@ fun QuotePreviewDialog(
             }
         }
     )
+}
+
+/**
+ * The elegant quote card itself: fixed ivory paper, ink text, brick
+ * accent, book title and page number — identical in the preview
+ * dialog, the shared image, and Roborazzi previews.
+ */
+@Composable
+fun QuoteCardView(card: QuoteCard, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = androidx.compose.ui.graphics.Color(0xFFFAF7F2),
+        shadowElevation = 2.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            if (card.croppedImage != null) {
+                Image(
+                    bitmap = card.croppedImage.asImageBitmap(),
+                    contentDescription = stringResource(R.string.crop_region),
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            if (card.text.isNotBlank()) {
+                Text(
+                    text = "«${card.text}»",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = androidx.compose.ui.graphics.Color(0xFF1E2028)
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            Text(
+                text = buildString {
+                    append(stringResource(R.string.quote_card_from, card.bookTitle))
+                    card.pageNumber?.let {
+                        append(" · ")
+                        append(stringResource(R.string.quote_card_page, it))
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = androidx.compose.ui.graphics.Color(0xFFB85A3A)
+            )
+        }
+    }
 }

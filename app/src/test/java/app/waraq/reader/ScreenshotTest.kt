@@ -38,7 +38,7 @@ import app.waraq.reader.feature_reader.ReaderScreen
 import app.waraq.reader.feature_tables.excel_viewer.TablesScreen
 import app.waraq.reader.core.resume.ResumeError
 import app.waraq.reader.feature_reader.QuoteCard
-import app.waraq.reader.feature_reader.QuotePreviewDialog
+import app.waraq.reader.feature_reader.QuoteCardView
 import app.waraq.reader.feature_tables.ocr.TableReviewScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -309,17 +309,20 @@ class ScreenshotTest {
     @Test
     fun quoteCardAr() {
         capture("quote_card_ar") {
-            QuotePreviewDialog(
-                card = QuoteCard(
-                    bookTitle = "كتاب الورق والحبر",
-                    pageNumber = 42,
-                    text = "في آخر الزقاق الضيق، حيث لا تصل ضوضاء السوق، " +
-                        "كانت مكتبة العم سالم تفتح بابها الخشبي كل صباح."
-                ),
-                onDismiss = {},
-                onShareText = {},
-                onShareImage = {}
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+            ) {
+                QuoteCardView(
+                    card = QuoteCard(
+                        bookTitle = "كتاب الورق والحبر",
+                        pageNumber = 42,
+                        text = "في آخر الزقاق الضيق، حيث لا تصل ضوضاء السوق، " +
+                            "كانت مكتبة العم سالم تفتح بابها الخشبي كل صباح."
+                    )
+                )
+            }
         }
     }
 

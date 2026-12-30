@@ -7,6 +7,7 @@ Replace this placeholder with a concise description of what this project does, w
 
 ## Recent issues
 - [OPEN] #0003 v3 started: resume mirror cache LRU 150MB, PDF pager/zoom arbitration, Arabic OCR, FTS4, peek, chips (open)
+  - Failed attempt: CI 52807492195: 76 tests 1 failed quoteCardAr AssertionError (AlertDialog separate window); extracted QuoteCardView composable for preview
 - [OPEN] #0001 v2 started: six video defects, MagicBytes+DocumentIR+CFBF, presentations tab, immersive PDF (open)
 - [DONE] #0002 v2 code complete locally: PDF clamp/pager/immersive, presentations, magic bytes diagnostic, CFBF doc/xls/ppt, quote preview, Arabic default + settings, virtualized grid (fixed)
 
