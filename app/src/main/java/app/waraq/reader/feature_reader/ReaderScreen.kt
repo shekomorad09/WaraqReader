@@ -300,8 +300,8 @@ private fun IrBlockView(
         is IrBlock.TableBlock -> TableResultCard(
             title = title,
             rows = block.rows,
-            onCopyTable = { format -> onCopyTable(format, block.rows) },
-            onShareTable = { onShareTable(block.rows) }
+            onCopyTable = onCopyTable,
+            onShareTable = onShareTable
         )
         is IrBlock.SlideBlock -> Surface(
             shape = RoundedCornerShape(20.dp),
