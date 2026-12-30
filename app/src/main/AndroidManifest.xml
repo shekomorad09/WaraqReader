@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Zero permissions, even in the merged manifest: strip the
+         library-injected DUMP and dynamic-receiver permissions. -->
+    <uses-permission
+        android:name="android.permission.DUMP"
+        tools:node="remove" />
+    <uses-permission
+        android:name="app.waraq.reader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+    <permission
+        android:name="app.waraq.reader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
 
 
     <application
