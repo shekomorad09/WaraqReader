@@ -1180,7 +1180,7 @@ private fun PdfPage(
                         contentScale = ContentScale.FillBounds,
                         colorFilter = colorFilter,
                         modifier = Modifier
-                            .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                            .graphicsLayer(translationX = tx, translationY = ty)
                             .requiredSize(
                                 width = with(density) {
                                     (baseWidth * PdfLoupe.LOUPE_SCALE).toDp()

@@ -518,7 +518,7 @@ fun TableResultCard(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f))
                     .clickable { recordIndex = null },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.BottomCenter
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),

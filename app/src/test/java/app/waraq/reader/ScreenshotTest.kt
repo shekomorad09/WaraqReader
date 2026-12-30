@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
@@ -572,7 +573,8 @@ class ScreenshotTest {
                 WaraqTheme(darkTheme = false) {
                     Box(
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .height(170.dp)
                             .background(MaterialTheme.colorScheme.background)
                             .padding(18.dp)
                     ) {
@@ -593,7 +595,8 @@ class ScreenshotTest {
                 WaraqTheme(darkTheme = true) {
                     Box(
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .height(170.dp)
                             .background(MaterialTheme.colorScheme.background)
                             .padding(18.dp)
                     ) {
