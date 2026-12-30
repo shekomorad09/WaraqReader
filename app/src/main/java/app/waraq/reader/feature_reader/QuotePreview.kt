@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -224,7 +225,13 @@ fun QuoteCardView(card: QuoteCard, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(20.dp),
         color = androidx.compose.ui.graphics.Color(0xFFFAF7F2),
         shadowElevation = 2.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.5.dp,
+                color = androidx.compose.ui.graphics.Color(0xFFB85A3A).copy(alpha = 0.45f),
+                shape = RoundedCornerShape(20.dp)
+            )
     ) {
         Column(Modifier.padding(18.dp)) {
             if (card.croppedImage != null) {
