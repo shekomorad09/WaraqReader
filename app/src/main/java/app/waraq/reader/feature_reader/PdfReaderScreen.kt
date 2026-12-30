@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1262,7 +1263,8 @@ private fun PdfPage(
             )
             androidx.compose.foundation.Canvas(
                 modifier = Modifier
-                    .offset {
+                    .align(Alignment.TopStart)
+                    .absoluteOffset {
                         IntOffset(
                             (center.x - diameterPx / 2f).roundToInt(),
                             (center.y - diameterPx / 2f).roundToInt()

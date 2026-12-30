@@ -652,7 +652,7 @@ class ScreenshotTest {
                 forceToolbarVisible = true,
                 initialScale = 2f,
                 previewLoupe = true,
-                previewLoupeYFraction = 0.04f
+                previewLoupeYFraction = 0.10f
             )
         }
     }
