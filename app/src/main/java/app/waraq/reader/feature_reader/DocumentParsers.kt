@@ -124,16 +124,34 @@ object DocumentParsers {
             DocKind.LEGACY_DOC, DocKind.LEGACY_XLS, DocKind.LEGACY_PPT ->
                 parseLegacy(title, detection, bytes)
             DocKind.PDF -> ReaderContent(title = title, kind = DocKind.PDF)
-            DocKind.UNKNOWN -> throw DocumentParseException(
-                diagnostic(
-                    title, detection, bytes,
-                    if (detection.container == ContainerKind.UNKNOWN) {
-                        DiagnosticReason.UNSUPPORTED
-                    } else {
-                        DiagnosticReason.CORRUPT
-                    }
-                )
-            )
+            DocKind.UNKNOWN -> {
+                // OLE2 container with no recognised stream names (very old or
+                // partial files): readable-run extraction in legacy text mode
+                // before declaring the file unsupported.
+                val fallback = if (detection.container == ContainerKind.OLE2) {
+                    LegacyOfficeExtractor.extractReadableText(bytes)
+                } else {
+                    ""
+                }
+                if (fallback.isNotBlank()) {
+                    irContent(
+                        title, DocKind.LEGACY_DOC, paragraphs(fallback),
+                        legacyOffice = true,
+                        warnings = listOf("ole2-unknown-stream")
+                    )
+                } else {
+                    throw DocumentParseException(
+                        diagnostic(
+                            title, detection, bytes,
+                            if (detection.container == ContainerKind.UNKNOWN) {
+                                DiagnosticReason.UNSUPPORTED
+                            } else {
+                                DiagnosticReason.CORRUPT
+                            }
+                        )
+                    )
+                }
+            }
         }
         val hasContent = content.blocks.isNotEmpty() &&
             (content.text.isNotBlank() || content.table.isNotEmpty() ||
