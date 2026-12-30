@@ -28,6 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +44,6 @@ import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
 import app.waraq.reader.core.file_router.DocKind
 import app.waraq.reader.core.file_router.RecentFile
 
-@Composable
 enum class LibraryFilter(val labelRes: Int) {
     ALL(R.string.filter_all),
     PDF(R.string.filter_pdf),
@@ -68,9 +71,7 @@ fun LibraryScreen(
     forceCoachBubble: Boolean = false,
     onOpenSettings: () -> Unit = {}
 ) {
-    var filter by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(LibraryFilter.ALL)
-    }
+    var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     val visibleRecents = recents.filter { filter.matches(it) }
     val continueFile = recents.firstOrNull { it.lastPage > 0 && it.totalPages > 1 }
     Box(modifier = modifier.fillMaxSize()) {

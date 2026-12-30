@@ -547,7 +547,7 @@ object Ole2LegacyParser {
             val bodyEnd = min(bodyStart + length, end)
             when {
                 type == 0x03EE -> { // Slide container
-                    slides += mutableListOf()
+                    slides.add(mutableListOf())
                     collectPptText(data, bodyStart, bodyEnd, slides, notes, inNotes = false)
                 }
                 type == 0x03F0 -> { // Notes container
@@ -581,7 +581,7 @@ object Ole2LegacyParser {
         if (inNotes) {
             notes += clean
         } else {
-            if (slides.isEmpty()) slides += mutableListOf()
+            if (slides.isEmpty()) slides.add(mutableListOf())
             slides.last() += clean
         }
     }

@@ -2,7 +2,6 @@ package app.waraq.reader.feature_reader.office_xml
 
 import app.waraq.reader.core.document.IrBlock
 import org.xmlpull.v1.XmlPullParser
-import app.waraq.reader.core.document.IrBlock
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

@@ -30,6 +30,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -236,8 +240,8 @@ fun TableGrid(rows: List<List<String>>, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
     val width = rows.maxOf { it.size }
     val horizontalState = rememberScrollState()
-    var revealedRows by androidx.compose.runtime.remember(rows) {
-        androidx.compose.runtime.mutableIntStateOf(minOf(rows.size, 120))
+    var revealedRows by remember(rows) {
+        mutableIntStateOf(minOf(rows.size, 120))
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
