@@ -5,9 +5,7 @@ import app.waraq.reader.feature_reader.DocumentParsers
 import app.waraq.reader.feature_reader.LegacyOfficeExtractor
 import app.waraq.reader.feature_reader.office_xml.OfficeXmlParsers
 import app.waraq.reader.feature_tables.CsvParser
-import app.waraq.reader.feature_tables.OcrBlock
 import app.waraq.reader.feature_tables.TableExport
-import app.waraq.reader.feature_tables.TableGrouper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -190,33 +188,7 @@ class TextAndLegacyParsersTest {
     }
 }
 
-class TableGroupingTest {
-
-    @Test
-    fun boundingBoxesGroupIntoRowsAndColumns() {
-        val blocks = listOf(
-            OcrBlock("Item", left = 20, top = 10, right = 120, bottom = 40),
-            OcrBlock("Qty", left = 220, top = 12, right = 300, bottom = 42),
-            OcrBlock("Price", left = 420, top = 9, right = 520, bottom = 39),
-            OcrBlock("Paper", left = 24, top = 70, right = 130, bottom = 100),
-            OcrBlock("3", left = 228, top = 72, right = 250, bottom = 102),
-            OcrBlock("45", left = 428, top = 69, right = 470, bottom = 99),
-            OcrBlock("Ink", left = 18, top = 130, right = 90, bottom = 160),
-            OcrBlock("2", left = 222, top = 132, right = 244, bottom = 162),
-            OcrBlock("30", left = 424, top = 129, right = 466, bottom = 159)
-        )
-        val rows = TableGrouper.group(blocks)
-        assertEquals(3, rows.size)
-        assertEquals(listOf("Item", "Qty", "Price"), rows[0])
-        assertEquals(listOf("Paper", "3", "45"), rows[1])
-        assertEquals(listOf("Ink", "2", "30"), rows[2])
-    }
-
-    @Test
-    fun emptyBlocksGiveEmptyTable() {
-        assertTrue(TableGrouper.group(emptyList()).isEmpty())
-        assertTrue(TableGrouper.group(listOf(OcrBlock(" ", 0, 0, 10, 10))).isEmpty())
-    }
+class TableExportTest {
 
     @Test
     fun exportsProduceTextMarkdownAndCsv() {
@@ -229,5 +201,6 @@ class TableGroupingTest {
         assertTrue(markdown.contains("| الاسم | المبلغ |"))
         assertTrue(markdown.contains("| --- | --- |"))
         assertTrue(TableExport.toCsv(rows).contains("\"أحمد, الابن\",1500"))
+        assertTrue(TableExport.toTsv(rows).contains("الاسم\tالمبلغ"))
     }
 }

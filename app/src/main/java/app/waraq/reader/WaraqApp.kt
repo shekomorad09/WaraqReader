@@ -65,7 +65,6 @@ import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
 import app.waraq.reader.feature_tables.TableExport
-import app.waraq.reader.feature_tables.camera_table_scanner.CameraTableScannerScreen
 import app.waraq.reader.feature_tables.excel_viewer.TableExportFormat
 import app.waraq.reader.feature_tables.excel_viewer.TablesScreen
 import kotlinx.coroutines.Dispatchers
@@ -110,8 +109,6 @@ fun WaraqApp(
     var recents by remember { mutableStateOf(recentStore.load()) }
     var tab by remember { mutableStateOf(WaraqTab.LIBRARY) }
     var openDocument by remember { mutableStateOf<OpenDocument?>(null) }
-    var scanning by remember { mutableStateOf(false) }
-    var scannedTable by remember { mutableStateOf<List<List<String>>>(emptyList()) }
     var pendingParse by remember { mutableStateOf<PendingParse?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var currentUri by remember { mutableStateOf<Uri?>(null) }
@@ -204,8 +201,19 @@ fun WaraqApp(
         val outcome = withContext(Dispatchers.IO) {
             try {
                 val bytes = try {
+                    // Streaming copy in 64 KB chunks: huge files never
+                    // spike memory the way a single readBytes() can.
                     context.contentResolver.openInputStream(pending.uri)
-                        ?.use { it.readBytes() }
+                        ?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                out.write(buffer, 0, read)
+                            }
+                            out.toByteArray()
+                        }
                         ?: throw FileNotFoundException(pending.name)
                 } catch (e: SecurityException) {
                     // Grant expired: fall back to the local mirror if any.
@@ -304,14 +312,6 @@ fun WaraqApp(
             .background(MaterialTheme.colorScheme.background)
     ) {
         when {
-            scanning -> CameraTableScannerScreen(
-                onTableScanned = { rows ->
-                    scannedTable = rows
-                    scanning = false
-                    tab = WaraqTab.TABLES
-                },
-                onClose = { scanning = false }
-            )
             openDocument != null -> when (val doc = openDocument!!) {
                 is OpenDocument.Loading -> Box(
                     Modifier.fillMaxSize(),
@@ -410,18 +410,8 @@ fun WaraqApp(
                     )
                     WaraqTab.TABLES -> TablesScreen(
                         sheetRecents = recents.filter { it.kind.isSheet },
-                        scannedTable = scannedTable,
                         onOpenFile = ::pickFile,
-                        onOpenRecent = { openRecent(it) },
-                        onScanTable = { scanning = true },
-                        onCopyTable = { format -> copyTable(context, format, scannedTable) },
-                        onShareTable = {
-                            shareText(
-                                context,
-                                context.getString(R.string.table_result),
-                                TableExport.toMarkdown(scannedTable)
-                            )
-                        }
+                        onOpenRecent = { openRecent(it) }
                     )
                     WaraqTab.PRESENTATIONS -> PresentationsScreen(
                         presentationRecents = recents.filter { it.kind.isPresentation },
@@ -537,6 +527,7 @@ private fun copyTable(context: Context, format: TableExportFormat, rows: List<Li
         TableExportFormat.TEXT -> TableExport.toTextTable(rows)
         TableExportFormat.MARKDOWN -> TableExport.toMarkdown(rows)
         TableExportFormat.CSV -> TableExport.toCsv(rows)
+        TableExportFormat.TSV -> TableExport.toTsv(rows)
     }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.table_result), text))

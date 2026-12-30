@@ -1,5 +1,7 @@
 package app.waraq.reader.feature_reader.office_xml
 
+import app.waraq.reader.feature_tables.SheetData
+
 import app.waraq.reader.core.document.IrBlock
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -215,21 +217,88 @@ object OfficeXmlParsers {
         name.substringAfterLast("slide").substringBefore(".xml").toIntOrNull() ?: Int.MAX_VALUE
 
     /**
-     * XLSX: shared strings + every worksheet, returned as table rows.
+     * XLSX first worksheet as table rows (kept for simple callers/tests).
      * Handles shared-string cells, inline strings, plain values and
      * sparse cell references (r="C5") so columns stay aligned.
      */
-    fun parseXlsx(bytes: ByteArray): List<List<String>> {
+    fun parseXlsx(bytes: ByteArray): List<List<String>> =
+        parseXlsxSheets(bytes).firstOrNull()?.rows.orEmpty()
+
+    /**
+     * XLSX every worksheet as an independent [SheetData], with the real
+     * sheet names from xl/workbook.xml resolved through
+     * xl/_rels/workbook.xml.rels (r:id -> worksheet part), in workbook
+     * order. Falls back to part order with generated names when the
+     * workbook metadata is missing or incomplete.
+     */
+    fun parseXlsxSheets(bytes: ByteArray): List<SheetData> {
         val entries = unzip(bytes)
-        val shared = entries["xl/sharedStrings.xml"]?.let { parseSharedStrings(it) } ?: emptyList()
-        val sheets = entries.keys
+        val shared = entries["xl/sharedStrings.xml"]
+            ?.let { parseSharedStrings(it) } ?: emptyList()
+        val declared = workbookSheets(entries)
+        if (declared.isNotEmpty()) {
+            return declared.map { (name, part) ->
+                SheetData(name, parseWorksheet(entries.getValue(part), shared))
+            }
+        }
+        return entries.keys
             .filter { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
             .sorted()
-        val rows = mutableListOf<List<String>>()
-        for (sheet in sheets) {
-            rows += parseWorksheet(entries.getValue(sheet), shared)
+            .mapIndexed { index, part ->
+                SheetData(
+                    "Sheet${index + 1}",
+                    parseWorksheet(entries.getValue(part), shared)
+                )
+            }
+    }
+
+    /** (sheet name, part path) pairs in workbook order, or empty. */
+    private fun workbookSheets(
+        entries: Map<String, ByteArray>
+    ): List<Pair<String, String>> {
+        val workbook = entries["xl/workbook.xml"] ?: return emptyList()
+        val rels = entries["xl/_rels/workbook.xml.rels"]
+            ?.let { parseRelationships(it) } ?: emptyMap()
+        val parser = newParser(workbook)
+        val sheets = mutableListOf<Pair<String, String>>()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "sheet") {
+                val name = parser.getAttributeValue(null, "name").orEmpty()
+                val relId = parser.getAttributeValue(
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                    "id"
+                ) ?: parser.getAttributeValue(null, "id")
+                val target = relId?.let { rels[it] }
+                val part = target?.let { normalizePart(it) }
+                if (name.isNotBlank() && part != null && entries.containsKey(part)) {
+                    sheets += name to part
+                }
+            }
+            event = parser.next()
         }
-        return rows
+        return sheets
+    }
+
+    private fun parseRelationships(xml: ByteArray): Map<String, String> {
+        val parser = newParser(xml)
+        val rels = mutableMapOf<String, String>()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "Relationship") {
+                val id = parser.getAttributeValue(null, "Id")
+                val target = parser.getAttributeValue(null, "Target")
+                if (id != null && target != null) rels[id] = target
+            }
+            event = parser.next()
+        }
+        return rels
+    }
+
+    /** "worksheets/sheet1.xml" / "/xl/worksheets/sheet1.xml" -> part key. */
+    private fun normalizePart(target: String): String {
+        val clean = target.trim().removePrefix("/")
+        return if (clean.startsWith("xl/")) clean else "xl/$clean"
     }
 
     fun parseSharedStrings(xml: ByteArray): List<String> {

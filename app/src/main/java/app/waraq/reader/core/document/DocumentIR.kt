@@ -1,6 +1,7 @@
 package app.waraq.reader.core.document
 
 import app.waraq.reader.core.file_router.DocKind
+import app.waraq.reader.feature_tables.SheetData
 
 /**
  * Canonical intermediate document model (Document IR).
@@ -13,7 +14,11 @@ import app.waraq.reader.core.file_router.DocKind
 sealed interface IrBlock {
     data class Paragraph(val text: String, val headingLevel: Int = 0) : IrBlock
     data class ListBlock(val items: List<String>, val ordered: Boolean = false) : IrBlock
-    data class TableBlock(val rows: List<List<String>>) : IrBlock
+    data class TableBlock(
+        val rows: List<List<String>>,
+        /** All worksheets with real names (XLSX); empty for single tables. */
+        val sheets: List<SheetData> = emptyList()
+    ) : IrBlock
     data class SlideBlock(
         val title: String,
         val bullets: List<String>,
@@ -44,6 +49,17 @@ data class DocumentIR(
 
     val table: List<List<String>>
         get() = blocks.filterIsInstance<IrBlock.TableBlock>().firstOrNull()?.rows.orEmpty()
+
+    /** Worksheets with names when the file has them, else one unnamed sheet. */
+    val sheets: List<SheetData>
+        get() {
+            val block = blocks.filterIsInstance<IrBlock.TableBlock>().firstOrNull()
+                ?: return emptyList()
+            return block.sheets.ifEmpty {
+                if (block.rows.isEmpty()) emptyList()
+                else listOf(SheetData("", block.rows))
+            }
+        }
 
     /** Plain text of the whole document, for selection/quote/summary. */
     fun plainText(): String = blocks.joinToString("\n\n") { block ->

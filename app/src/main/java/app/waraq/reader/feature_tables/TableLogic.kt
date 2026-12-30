@@ -1,7 +1,5 @@
 package app.waraq.reader.feature_tables
 
-import kotlin.math.abs
-
 /** Quoted-field aware CSV parsing with delimiter auto-detection. */
 object CsvParser {
 
@@ -48,72 +46,6 @@ object CsvParser {
     }
 }
 
-/** One recognized text element with its image bounding box. */
-data class OcrBlock(
-    val text: String,
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int
-) {
-    val centerY: Int get() = (top + bottom) / 2
-    val height: Int get() = (bottom - top).coerceAtLeast(1)
-}
-
-/**
- * Rebuilds rows and columns from OCR bounding boxes: vertical grouping
- * clusters blocks whose centers share a line, horizontal ordering sorts
- * each row by column position, and column anchors align cells across rows.
- */
-object TableGrouper {
-
-    fun group(blocks: List<OcrBlock>): List<List<String>> {
-        val clean = blocks.filter { it.text.isNotBlank() }
-        if (clean.isEmpty()) return emptyList()
-
-        val medianHeight = clean.map { it.height }.sorted()[clean.size / 2]
-        val rowTolerance = (medianHeight * 0.6).coerceAtLeast(8.0)
-
-        val sortedByY = clean.sortedBy { it.centerY }
-        val rowClusters = mutableListOf<MutableList<OcrBlock>>()
-        for (block in sortedByY) {
-            val row = rowClusters.lastOrNull()
-            val rowCenter = row?.map { it.centerY }?.average()
-            if (row == null || rowCenter == null || abs(block.centerY - rowCenter) > rowTolerance) {
-                rowClusters += mutableListOf(block)
-            } else {
-                row += block
-            }
-        }
-
-        val columnAnchors = columnAnchors(clean)
-        return rowClusters.map { row ->
-            val cells = MutableList(columnAnchors.size) { "" }
-            for (block in row.sortedBy { it.left }) {
-                val column = columnAnchors.indices.minByOrNull { index ->
-                    abs(columnAnchors[index] - block.left)
-                } ?: 0
-                cells[column] = listOf(cells[column], block.text.trim())
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-            }
-            cells
-        }.filter { row -> row.any { it.isNotBlank() } }
-    }
-
-    private fun columnAnchors(blocks: List<OcrBlock>): List<Int> {
-        val lefts = blocks.map { it.left }.sorted()
-        val medianWidth = blocks.map { (it.right - it.left).coerceAtLeast(1) }
-            .sorted()[blocks.size / 2]
-        val tolerance = (medianWidth * 0.5).coerceAtLeast(24.0)
-        val anchors = mutableListOf<Int>()
-        for (left in lefts) {
-            if (anchors.none { abs(it - left) <= tolerance }) anchors += left
-        }
-        return anchors.sorted()
-    }
-}
-
 /** Serializers for copy / share actions. */
 object TableExport {
 
@@ -141,5 +73,150 @@ object TableExport {
                     cell
                 }
             }
+        }
+
+    fun toTsv(rows: List<List<String>>): String =
+        rows.joinToString("\n") { row ->
+            row.joinToString("\t") { it.replace("\t", " ").replace("\n", " ") }
+        }
+}
+
+/** One worksheet of a spreadsheet file, with its real sheet name. */
+data class SheetData(val name: String, val rows: List<List<String>>)
+
+/**
+ * Pure logic behind the professional table grid: instant row search,
+ * smart column sorting (numeric / date / text), numeric column
+ * statistics and auto-fit column widths. All unit-tested, no UI.
+ */
+object TableGridLogic {
+
+    /** Body rows (header excluded) matching [query] in any cell. */
+    fun filterRows(rows: List<List<String>>, query: String): List<List<String>> {
+        if (rows.size <= 1) return emptyList()
+        val needle = query.trim()
+        if (needle.isEmpty()) return rows.drop(1)
+        return rows.drop(1).filter { row ->
+            row.any { it.contains(needle, ignoreCase = true) }
+        }
+    }
+
+    /**
+     * Sorts body rows by [column]. Numeric when every non-blank value
+     * parses as a number (Arabic-Indic digits included), chronological
+     * when every value looks like an ISO date, otherwise natural text.
+     * Blank cells always sink to the end, in both directions.
+     */
+    fun sortRows(
+        body: List<List<String>>,
+        column: Int,
+        ascending: Boolean
+    ): List<List<String>> {
+        if (body.size <= 1 || column < 0) return body
+        val values = body.map { it.getOrElse(column) { "" }.trim() }
+        val numeric = values.filter { it.isNotEmpty() }
+            .all { parseNumber(it) != null } &&
+            values.any { it.isNotEmpty() }
+        val dated = !numeric && values.filter { it.isNotEmpty() }
+            .all { parseDateKey(it) != null } &&
+            values.any { it.isNotEmpty() }
+        val comparator = Comparator<List<String>> { a, b ->
+            val av = a.getOrElse(column) { "" }.trim()
+            val bv = b.getOrElse(column) { "" }.trim()
+            when {
+                av.isEmpty() && bv.isEmpty() -> 0
+                av.isEmpty() -> 1
+                bv.isEmpty() -> -1
+                numeric -> compareValues(parseNumber(av), parseNumber(bv))
+                dated -> compareValues(parseDateKey(av), parseDateKey(bv))
+                else -> av.lowercase().compareTo(bv.lowercase())
+            }
+        }
+        val sorted = body.sortedWith(comparator)
+        return if (ascending) {
+            sorted
+        } else {
+            // Reverse the non-blank block only, blanks stay at the end.
+            val nonBlank = sorted.filter {
+                it.getOrElse(column) { "" }.isNotBlank()
+            }
+            val blanks = sorted.filter {
+                it.getOrElse(column) { "" }.isBlank()
+            }
+            nonBlank.reversed() + blanks
+        }
+    }
+
+    data class ColumnStats(val sum: Double, val average: Double, val count: Int)
+
+    /** Sum / average / count for a numeric column, null when not numeric. */
+    fun columnStats(rows: List<List<String>>, column: Int): ColumnStats? {
+        if (rows.size <= 1 || column < 0) return null
+        val numbers = rows.drop(1).mapNotNull {
+            parseNumber(it.getOrElse(column) { "" }.trim())
+        }
+        if (numbers.isEmpty()) return null
+        val nonBlank = rows.drop(1).count {
+            it.getOrElse(column) { "" }.isNotBlank()
+        }
+        if (numbers.size < nonBlank) return null // mixed content: not numeric
+        val sum = numbers.sum()
+        return ColumnStats(sum, sum / numbers.size, numbers.size)
+    }
+
+    /**
+     * Auto-fit column widths in dp from the header and a bounded sample
+     * of body rows, so a 10,000-row sheet never scans every cell to lay
+     * out. Widths are clamped for a phone screen.
+     */
+    fun columnWidthsDp(rows: List<List<String>>, sampleRows: Int = 200): List<Int> {
+        if (rows.isEmpty()) return emptyList()
+        val width = rows.maxOf { it.size }
+        val sample = rows.take(sampleRows + 1)
+        return List(width) { column ->
+            val longest = sample.maxOfOrNull {
+                it.getOrElse(column) { "" }.length
+            } ?: 0
+            (longest * 9 + 28).coerceIn(76, 220)
+        }
+    }
+
+    /** Parses Western and Arabic-Indic digits, thousands separators, %. */
+    fun parseNumber(raw: String): Double? {
+        if (raw.isBlank()) return null
+        val normalized = buildString {
+            for (ch in raw.trim()) {
+                when (ch) {
+                    in '٠'..'٩' -> append('0' + (ch - '٠'))
+                    in '۰'..'۹' -> append('0' + (ch - '۰'))
+                    '٫' -> append('.')
+                    '٬', ',', ' ', '%' -> Unit
+                    else -> append(ch)
+                }
+            }
+        }
+        return normalized.toDoubleOrNull()
+    }
+
+    /** Sortable key for yyyy-MM-dd / dd/MM/yyyy style dates. */
+    fun parseDateKey(raw: String): Int? {
+        val parts = raw.trim().split('-', '/', '.')
+        if (parts.size != 3) return null
+        val nums = parts.map { parseNumber(it)?.toInt() ?: return null }
+        val (year, month, day) = when {
+            nums[0] > 31 -> Triple(nums[0], nums[1], nums[2])
+            nums[2] > 31 -> Triple(nums[2], nums[1], nums[0])
+            else -> return null
+        }
+        if (month !in 1..12 || day !in 1..31) return null
+        return year * 10000 + month * 100 + day
+    }
+
+    /** Compact number formatting for statistics (no trailing zeros). */
+    fun formatNumber(value: Double): String =
+        if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
+            value.toLong().toString()
+        } else {
+            "%.2f".format(value).trimEnd('0').trimEnd('.')
         }
 }

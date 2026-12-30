@@ -26,6 +26,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -191,7 +193,13 @@ fun QuotePreviewDialog(
             }
         },
         confirmButton = {
+            val clipboard = LocalClipboardManager.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    clipboard.setText(AnnotatedString(card.text))
+                }) {
+                    Text(stringResource(R.string.copy_text))
+                }
                 OutlinedButton(onClick = { onShareImage(card) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_share),

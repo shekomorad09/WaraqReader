@@ -11,8 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,7 +63,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -155,6 +158,14 @@ fun PdfReaderScreen(
     LaunchedEffect(currentPage, pageCount) {
         if (pageCount > 0) onProgress(currentPage, pageCount)
     }
+    var lastSeenPage by remember { mutableStateOf(initialPage) }
+    LaunchedEffect(currentPage) {
+        if (currentPage != lastSeenPage) {
+            lastSeenPage = currentPage
+            currentScale = 1f
+            currentOffsetY = 0f
+        }
+    }
 
     LaunchedEffect(currentPage, pageCount, currentScale, currentOffsetY) {
         if (pageCount > 0) {
@@ -195,6 +206,13 @@ fun PdfReaderScreen(
                         }
                     },
                     onTap = { immersive = !immersive },
+                    onEdgeHandoff = { delta ->
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                (currentPage + delta).coerceIn(0, pageCount - 1)
+                            )
+                        }
+                    },
                     onCrop = { left, top, right, bottom, bitmap ->
                         val cropped = QuoteCardFactory.cropRegion(
                             bitmap, left, top, right, bottom
@@ -278,6 +296,19 @@ fun PdfReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    (currentPage - 1).coerceAtLeast(0)
+                                )
+                            }
+                        },
+                        enabled = currentPage > 0,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(stringResource(R.string.previous_page))
+                    }
                     Text(
                         text = "%.1f×".format(currentScale),
                         style = MaterialTheme.typography.titleMedium,
@@ -288,6 +319,19 @@ fun PdfReaderScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(stringResource(R.string.zoom_fit))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    (currentPage + 1).coerceAtMost(pageCount - 1)
+                                )
+                            }
+                        },
+                        enabled = currentPage < pageCount - 1,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(stringResource(R.string.next_page))
                     }
                 }
             }
@@ -640,6 +684,7 @@ private fun PdfPage(
     fitPage: Boolean,
     cropMode: Boolean,
     onTap: () -> Unit,
+    onEdgeHandoff: (Int) -> Unit = {},
     onCrop: (Float, Float, Float, Float, Bitmap) -> Unit,
     pageFilter: PdfPageFilter = PdfPageFilter.NONE,
     autoCrop: Boolean = false,
@@ -663,7 +708,8 @@ private fun PdfPage(
         }
         if (full != null) value = full
     }
-    val rawBitmap = bitmapState.value
+    var hiResBitmap by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
+    val rawBitmap = hiResBitmap ?: bitmapState.value
     val bitmap = remember(rawBitmap, autoCrop) {
         val source = rawBitmap ?: return@remember null
         if (!autoCrop) {
@@ -713,8 +759,6 @@ private fun PdfPage(
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         var dragStart by remember { mutableStateOf<Offset?>(null) }
         var dragCurrent by remember { mutableStateOf<Offset?>(null) }
-        var highResTile by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
-        var tileBounds by remember(pageIndex) { mutableStateOf<CropBounds?>(null) }
 
         LaunchedEffect(scale, offsetX, offsetY) {
             onTransformChange(scale, offsetX, offsetY)
@@ -724,49 +768,31 @@ private fun PdfPage(
                 scale = 1f
                 offsetX = 0f
                 offsetY = 0f
-                highResTile = null
-                tileBounds = null
+                hiResBitmap = null
             }
         }
-        // High-resolution re-render of the visible region once zoom settles.
-        LaunchedEffect(scale, offsetX, offsetY, session, pageIndex) {
+        // v4: ONE atomic bitmap per page. Once zoom settles, the same
+        // single bitmap is swapped for a higher-resolution render of the
+        // whole page — never a second Image layer on top (that tile
+        // overlay split/duplicated the page ~350 ms after finger lift).
+        // Width is capped by PdfGestureArbitration (<=2000x2800 px).
+        LaunchedEffect(scale, session, pageIndex) {
             val active = session ?: return@LaunchedEffect
             if (scale <= 1.3f || previewBitmap != null) {
-                highResTile = null
-                tileBounds = null
+                hiResBitmap = null
                 return@LaunchedEffect
             }
             delay(350)
-            val bounds = visibleBounds(
-                scale, offsetX, offsetY, baseWidth, baseHeight, viewportW, viewportH
+            val targetWidth = PdfGestureArbitration.hiResWidth(
+                PdfSession.FULL_WIDTH, scale
             )
-            val tile = withContext(Dispatchers.IO) {
+            if (hiResBitmap?.width == targetWidth) return@LaunchedEffect
+            val sharper = withContext(Dispatchers.IO) {
                 runCatching {
-                    active.renderRegion(pageIndex, bounds, targetWidth = 1500)
+                    active.renderPageAtWidth(pageIndex, targetWidth)
                 }.getOrNull()
             }
-            if (tile != null) {
-                highResTile = tile
-                tileBounds = bounds
-            }
-        }
-
-        val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-            val (newScale, newX, newY) = PdfViewport.applyGesture(
-                scale = scale,
-                offsetX = offsetX,
-                offsetY = offsetY,
-                zoomChange = zoomChange,
-                panChangeX = panChange.x,
-                panChangeY = panChange.y,
-                baseWidth = baseWidth,
-                baseHeight = baseHeight,
-                viewportWidth = viewportW,
-                viewportHeight = viewportH
-            )
-            scale = newScale
-            offsetX = newX
-            offsetY = newY
+            if (sharper != null) hiResBitmap = sharper
         }
 
         val colorFilter = pageFilter.matrix()?.let {
@@ -813,16 +839,128 @@ private fun PdfPage(
                         }
                     } else {
                         Modifier
-                            .transformable(transformState)
-                            .pointerInput(pageIndex) {
+                            .pointerInput(pageIndex, baseWidth, baseHeight) {
+                                // Unified gesture handler (v4 root fix):
+                                // at scale <= 1.02 single-finger drags are
+                                // NOT consumed, so HorizontalPager flips
+                                // from anywhere on the page; pinch always
+                                // zooms; while zoomed, pan is free and
+                                // dragging past a clamped edge hands off
+                                // to the neighbouring page.
+                                awaitPointerEventScope {
+                                    var overscrollX = 0f
+                                    var handedOff = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(
+                                            PointerEventPass.Main
+                                        )
+                                        val pressed = event.changes
+                                            .filter { it.pressed }
+                                        if (pressed.isEmpty()) {
+                                            overscrollX = 0f
+                                            handedOff = false
+                                            continue
+                                        }
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val isPinch = pressed.size >= 2
+                                        if (!isPinch &&
+                                            !PdfGestureArbitration.canPan(scale)
+                                        ) {
+                                            // Fit scale: leave the drag to
+                                            // the pager, consume nothing.
+                                            continue
+                                        }
+                                        if (zoomChange == 1f &&
+                                            panChange == Offset.Zero
+                                        ) {
+                                            continue
+                                        }
+                                        val centroid = event.calculateCentroid()
+                                        // Pinch focal point: keep the page
+                                        // point under the fingers fixed.
+                                        val focalX = if (isPinch) {
+                                            val ratio = PdfViewport
+                                                .clampScale(scale * zoomChange) /
+                                                scale
+                                            val cx = centroid.x - baseWidth / 2f
+                                            cx - (cx - offsetX) * ratio - offsetX
+                                        } else {
+                                            0f
+                                        }
+                                        val focalY = if (isPinch) {
+                                            val ratio = PdfViewport
+                                                .clampScale(scale * zoomChange) /
+                                                scale
+                                            val cy = centroid.y - baseHeight / 2f
+                                            cy - (cy - offsetY) * ratio - offsetY
+                                        } else {
+                                            0f
+                                        }
+                                        val (newScale, newX, newY) =
+                                            PdfViewport.applyGesture(
+                                                scale = scale,
+                                                offsetX = offsetX,
+                                                offsetY = offsetY,
+                                                zoomChange = zoomChange,
+                                                panChangeX = panChange.x + focalX,
+                                                panChangeY = panChange.y + focalY,
+                                                baseWidth = baseWidth,
+                                                baseHeight = baseHeight,
+                                                viewportWidth = viewportW,
+                                                viewportHeight = viewportH
+                                            )
+                                        if (!isPinch &&
+                                            PdfGestureArbitration.canPan(scale)
+                                        ) {
+                                            // Drag distance the clamp ate:
+                                            // accumulate toward edge handoff.
+                                            val eatenX =
+                                                (offsetX + panChange.x) - newX
+                                            overscrollX =
+                                                if (eatenX == 0f) 0f
+                                                else overscrollX + eatenX
+                                            val delta =
+                                                PdfGestureArbitration
+                                                    .edgeHandoffDelta(
+                                                        overscrollX,
+                                                        pageIndex,
+                                                        pageCount
+                                                    )
+                                            if (delta != 0 && !handedOff) {
+                                                handedOff = true
+                                                overscrollX = 0f
+                                                onEdgeHandoff(delta)
+                                            }
+                                        }
+                                        scale = newScale
+                                        offsetX = newX
+                                        offsetY = newY
+                                        event.changes.forEach { change ->
+                                            if (change.positionChanged()) {
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .pointerInput(pageIndex, baseWidth, baseHeight) {
                                 detectTapGestures(
                                     onTap = { onTap() },
-                                    onDoubleTap = {
-                                        if (scale > 1f) {
-                                            scale = 1f; offsetX = 0f; offsetY = 0f
-                                        } else {
-                                            scale = 2f
-                                        }
+                                    onDoubleTap = { tap ->
+                                        val (newScale, newX, newY) =
+                                            PdfGestureArbitration.doubleTapZoom(
+                                                scale = scale,
+                                                tapX = tap.x,
+                                                tapY = tap.y,
+                                                baseWidth = baseWidth,
+                                                baseHeight = baseHeight,
+                                                viewportWidth = viewportW,
+                                                viewportHeight = viewportH
+                                            )
+                                        scale = newScale
+                                        offsetX = newX
+                                        offsetY = newY
                                     }
                                 )
                             }
@@ -838,29 +976,6 @@ private fun PdfPage(
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize()
             )
-            val tile = highResTile
-            val bounds = tileBounds
-            if (tile != null && bounds != null) {
-                Image(
-                    bitmap = tile.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    colorFilter = colorFilter,
-                    modifier = Modifier
-                        .offset(
-                            x = with(density) { (bounds.left * baseWidth).toDp() },
-                            y = with(density) { (bounds.top * baseHeight).toDp() }
-                        )
-                        .size(
-                            width = with(density) {
-                                (bounds.widthFraction * baseWidth).toDp()
-                            },
-                            height = with(density) {
-                                (bounds.heightFraction * baseHeight).toDp()
-                            }
-                        )
-                )
-            }
             val start = dragStart
             val current = dragCurrent
             if (cropMode && start != null && current != null) {
@@ -882,27 +997,6 @@ private fun PdfPage(
             }
         }
     }
-}
-
-/** Visible page region (fractions) for the high-resolution tile. */
-private fun visibleBounds(
-    scale: Float,
-    offsetX: Float,
-    offsetY: Float,
-    baseWidth: Float,
-    baseHeight: Float,
-    viewportW: Float,
-    viewportH: Float
-): CropBounds {
-    val centerX = baseWidth / 2f - offsetX / scale
-    val centerY = baseHeight / 2f - offsetY / scale
-    val halfW = viewportW / (2f * scale)
-    val halfH = viewportH / (2f * scale)
-    val left = ((centerX - halfW) / baseWidth).coerceIn(0f, 0.98f)
-    val top = ((centerY - halfH) / baseHeight).coerceIn(0f, 0.98f)
-    val right = ((centerX + halfW) / baseWidth).coerceIn(left + 0.02f, 1f)
-    val bottom = ((centerY + halfH) / baseHeight).coerceIn(top + 0.02f, 1f)
-    return CropBounds(left, top, right, bottom)
 }
 
 /** Samples page luminance on a coarse grid and finds content bounds. */
@@ -1051,46 +1145,33 @@ class PdfSession(
     }
 
     /**
-     * High-resolution re-render of only the visible region (tile), with a
-     * hard pixel cap so zooming never blows the 4 GB device's memory.
+     * Whole-page render at [width] for the atomic bitmap swap, with hard
+     * caps (<=2000x2800 px, ~22 MB ARGB) so zooming never blows the
+     * 4 GB device's memory. Not cached: exactly one such bitmap lives
+     * at a time, replacing the base page bitmap in the same Image.
      */
     @Synchronized
-    fun renderRegion(index: Int, bounds: CropBounds, targetWidth: Int): Bitmap {
+    fun renderPageAtWidth(index: Int, width: Int): Bitmap {
+        val cappedWidth = width.coerceIn(200, PdfGestureArbitration.MAX_BITMAP_WIDTH)
         val page = renderer.openPage(index.coerceIn(0, renderer.pageCount - 1))
         try {
-            val regionWidthPt = page.width * bounds.widthFraction
-            val regionHeightPt = page.height * bounds.heightFraction
-            val width = targetWidth.coerceIn(200, MAX_TILE_WIDTH)
-            val height = (width * regionHeightPt / regionWidthPt).toInt()
-                .coerceIn(1, MAX_TILE_HEIGHT)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(android.graphics.Color.WHITE)
-            val scaleX = width / regionWidthPt
-            val scaleY = height / regionHeightPt
-            val matrix = android.graphics.Matrix().apply {
-                setScale(scaleX, scaleY)
-                postTranslate(
-                    -bounds.left * page.width * scaleX,
-                    -bounds.top * page.height * scaleY
-                )
-            }
-            page.render(
-                bitmap,
-                android.graphics.Rect(0, 0, width, height),
-                matrix,
-                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+            val height = (cappedWidth.toFloat() * page.height / page.width)
+                .toInt()
+                .coerceIn(1, PdfGestureArbitration.MAX_BITMAP_HEIGHT)
+            val bitmap = Bitmap.createBitmap(
+                cappedWidth, height, Bitmap.Config.ARGB_8888
             )
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             return bitmap
         } finally {
             page.close()
         }
     }
 
-    private companion object {
+    companion object {
         const val FULL_WIDTH = 1240
         const val QUICK_WIDTH = 620
-        const val MAX_TILE_WIDTH = 1600
-        const val MAX_TILE_HEIGHT = 2200
     }
 
     fun close() {

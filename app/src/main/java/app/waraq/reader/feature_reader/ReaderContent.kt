@@ -21,6 +21,8 @@ data class ReaderContent(
     val blocks: List<IrBlock> get() = ir?.blocks.orEmpty()
     val slides: List<IrBlock.SlideBlock> get() = ir?.slides.orEmpty()
     val table: List<List<String>> get() = ir?.table.orEmpty()
+    val sheets: List<app.waraq.reader.feature_tables.SheetData>
+        get() = ir?.sheets.orEmpty()
 
     val text: String
         get() = when {

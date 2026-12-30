@@ -35,11 +35,12 @@ import app.waraq.reader.feature_reader.DiagnosticScreen
 import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
+import app.waraq.reader.feature_tables.SheetData
+import app.waraq.reader.feature_tables.excel_viewer.TableResultCard
 import app.waraq.reader.feature_tables.excel_viewer.TablesScreen
 import app.waraq.reader.core.resume.ResumeError
 import app.waraq.reader.feature_reader.QuoteCard
 import app.waraq.reader.feature_reader.QuoteCardView
-import app.waraq.reader.feature_tables.ocr.TableReviewScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -214,18 +215,8 @@ class ScreenshotTest {
         capture("tables_grid_ar") {
             TablesScreen(
                 sheetRecents = listOf(sampleRecents[2]),
-                scannedTable = listOf(
-                    listOf("الصنف", "الكمية", "السعر", "المجموع"),
-                    listOf("دفاتر", "١٢", "٤٥", "٥٤٠"),
-                    listOf("أقلام حبر", "٣٠", "٢٥", "٧٥٠"),
-                    listOf("ورق طباعة", "٥", "١٨٠", "٩٠٠"),
-                    listOf("مساطر", "٢٠", "١٠", "٢٠٠")
-                ),
                 onOpenFile = {},
-                onOpenRecent = {},
-                onScanTable = {},
-                onCopyTable = {},
-                onShareTable = {}
+                onOpenRecent = {}
             )
         }
     }
@@ -277,22 +268,6 @@ class ScreenshotTest {
         }
     }
 
-    @Test
-    fun tableCropReviewAr() {
-        capture("table_crop_review_ar") {
-            TableReviewScreen(
-                initialRows = listOf(
-                    listOf("الصنف", "الكمية", "السعر"),
-                    listOf("دفاتر", "١٢", "٤٥"),
-                    listOf("أقلام حبر", "٣٠", "٢٥"),
-                    listOf("ورق طباعة", "٥", "١٨٠")
-                ),
-                previewPhoto = samplePdfPage(),
-                onConfirm = {},
-                onCancel = {}
-            )
-        }
-    }
 
     @Test
     fun resumeRelinkErrorAr() {
@@ -333,6 +308,136 @@ class ScreenshotTest {
                 presentationRecents = listOf(sampleRecents[3]),
                 onOpenFile = {},
                 onOpenRecent = {}
+            )
+        }
+    }
+
+    @Test
+    fun tablesMultisheetAr() {
+        capture("tables_multisheet_ar") {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                TableResultCard(
+                    title = "ميزانية-المشروع.xlsx",
+                    sheets = listOf(
+                        SheetData(
+                            "المبيعات",
+                            listOf(
+                                listOf("الصنف", "الكمية", "السعر", "المجموع"),
+                                listOf("دفاتر", "12", "45", "540"),
+                                listOf("أقلام حبر", "30", "25", "750"),
+                                listOf("ورق طباعة", "5", "180", "900"),
+                                listOf("مساطر", "20", "10", "200"),
+                                listOf("دفاتر رسم", "8", "60", "480")
+                            )
+                        ),
+                        SheetData(
+                            "المخزون",
+                            listOf(
+                                listOf("الصنف", "المتبقي"),
+                                listOf("دفاتر", "140"),
+                                listOf("أقلام حبر", "86")
+                            )
+                        ),
+                        SheetData(
+                            "المصروفات",
+                            listOf(
+                                listOf("البند", "القيمة"),
+                                listOf("إيجار", "3000"),
+                                listOf("كهرباء", "450")
+                            )
+                        )
+                    ),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true,
+                    initialQuery = "دفاتر"
+                )
+            }
+        }
+    }
+
+    @Test
+    fun tableCellPreviewAr() {
+        capture("table_cell_preview_ar") {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                TableResultCard(
+                    title = "ميزانية-المشروع.xlsx",
+                    sheets = listOf(
+                        SheetData(
+                            "المبيعات",
+                            listOf(
+                                listOf("الصنف", "الكمية", "السعر", "المجموع"),
+                                listOf("دفاتر", "12", "45", "540"),
+                                listOf("أقلام حبر", "30", "25", "750"),
+                                listOf("ورق طباعة", "5", "180", "900"),
+                                listOf("مساطر", "20", "10", "200"),
+                                listOf("دفاتر رسم", "8", "60", "480")
+                            )
+                        ),
+                        SheetData(
+                            "المخزون",
+                            listOf(
+                                listOf("الصنف", "المتبقي"),
+                                listOf("دفاتر", "140"),
+                                listOf("أقلام حبر", "86")
+                            )
+                        ),
+                        SheetData(
+                            "المصروفات",
+                            listOf(
+                                listOf("البند", "القيمة"),
+                                listOf("إيجار", "3000"),
+                                listOf("كهرباء", "450")
+                            )
+                        )
+                    ),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true,
+                    initialCellPreview = 1 to 0
+                )
+            }
+        }
+    }
+
+    @Test
+    fun pdfReader1xAr() {
+        capture("pdf_reader_1x_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 1f
+            )
+        }
+    }
+
+    @Test
+    fun pdfReader2xAr() {
+        capture("pdf_reader_2x_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                initialScale = 2f
             )
         }
     }

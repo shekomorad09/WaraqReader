@@ -181,3 +181,81 @@ enum class PdfPageFilter {
         )
     }
 }
+
+/**
+ * v4 gesture arbitration (pure logic, unit-tested):
+ *  - At scale <= 1.02 the page must NOT consume horizontal drags, so the
+ *    HorizontalPager flips pages from anywhere on the page, not only
+ *    from the bottom margin.
+ *  - While zoomed, pan is free inside the page; when the pan is already
+ *    clamped at an edge and the finger keeps dragging outward past
+ *    [EDGE_HANDOFF_PX], the gesture hands off to the neighbouring page.
+ */
+object PdfGestureArbitration {
+    const val EDGE_HANDOFF_PX = 140f
+
+    /** True when the page itself should pan (zoomed), false = pager flips. */
+    fun canPan(scale: Float): Boolean = PdfPagerArbitration.isZoomed(scale)
+
+    /**
+     * Page delta to hand off to, or 0. [overscrollX] is the accumulated
+     * drag distance beyond the pan clamp in this gesture: positive means
+     * dragging right past the left edge (previous page), negative means
+     * dragging left past the right edge (next page).
+     */
+    fun edgeHandoffDelta(
+        overscrollX: Float,
+        pageIndex: Int,
+        pageCount: Int
+    ): Int = when {
+        overscrollX > EDGE_HANDOFF_PX && pageIndex > 0 -> -1
+        overscrollX < -EDGE_HANDOFF_PX && pageIndex < pageCount - 1 -> 1
+        else -> 0
+    }
+
+    /**
+     * Double-tap zoom centred on the finger: returns
+     * (newScale, offsetX, offsetY) clamped. Tapping while zoomed resets
+     * to fit. [tapX]/[tapY] are in base-page coordinates.
+     */
+    fun doubleTapZoom(
+        scale: Float,
+        tapX: Float,
+        tapY: Float,
+        baseWidth: Float,
+        baseHeight: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        targetScale: Float = 2f
+    ): Triple<Float, Float, Float> {
+        if (PdfPagerArbitration.isZoomed(scale)) return Triple(1f, 0f, 0f)
+        val newScale = PdfViewport.clampScale(targetScale)
+        // Keep the tapped point under the finger: with graphicsLayer
+        // scaling about the centre, offset = d * (1 - scale) where d is
+        // the tap position relative to the page centre.
+        val dx = tapX - baseWidth / 2f
+        val dy = tapY - baseHeight / 2f
+        val pan = PdfViewport.clampPan(
+            offsetX = dx * (1f - newScale),
+            offsetY = dy * (1f - newScale),
+            baseWidth = baseWidth,
+            baseHeight = baseHeight,
+            scale = newScale,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight
+        )
+        return Triple(newScale, pan.x, pan.y)
+    }
+
+    /**
+     * Width for the single atomic page bitmap at a settled zoom. Hard
+     * caps keep one page bitmap <= 2000x2800 px (~22 MB ARGB) so a 4 GB
+     * device never holds more than the LruCache(3) base pages plus this
+     * one replacement bitmap.
+     */
+    fun hiResWidth(baseWidthPx: Int, scale: Float): Int =
+        (baseWidthPx * scale).toInt().coerceIn(baseWidthPx, MAX_BITMAP_WIDTH)
+
+    const val MAX_BITMAP_WIDTH = 2000
+    const val MAX_BITMAP_HEIGHT = 2800
+}

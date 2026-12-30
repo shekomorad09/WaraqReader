@@ -56,10 +56,18 @@ object DocumentParsers {
                 }
                 irContent(title, detection.kind, slides)
             }
-            DocKind.XLSX -> irContent(
-                title, detection.kind,
-                listOf(IrBlock.TableBlock(OfficeXmlParsers.parseXlsx(bytes)))
-            )
+            DocKind.XLSX -> {
+                val sheets = OfficeXmlParsers.parseXlsxSheets(bytes)
+                irContent(
+                    title, detection.kind,
+                    listOf(
+                        IrBlock.TableBlock(
+                            rows = sheets.firstOrNull()?.rows.orEmpty(),
+                            sheets = sheets
+                        )
+                    )
+                )
+            }
             DocKind.CSV, DocKind.TSV -> {
                 val decoded = EncodingDetector.decode(bytes)
                 val rows = if (detection.kind == DocKind.TSV) {

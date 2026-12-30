@@ -89,7 +89,28 @@ fun ReaderScreen(
                 onBack = onBack,
                 onQuoteShare = { openQuote() }
             )
-            Column(
+            if (content.table.isNotEmpty()) {
+                // Sheet file: full-height grid, no verticalScroll wrapper
+                // and no 420dp cap — the grid virtualizes its own rows.
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (content.legacyOffice) {
+                        LegacyBadge()
+                    }
+                    TableResultCard(
+                        title = content.title,
+                        sheets = content.sheets,
+                        onCopyTable = onCopyTable,
+                        onShareTable = onShareTable,
+                        fullHeight = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
@@ -124,12 +145,6 @@ fun ReaderScreen(
                                     .joinToString("\n")
                             )
                         }
-                    )
-                    content.table.isNotEmpty() -> TableResultCard(
-                        title = content.title,
-                        rows = content.table,
-                        onCopyTable = { format -> onCopyTable(format, content.table) },
-                        onShareTable = { onShareTable(content.table) }
                     )
                     currentChapter != null -> {
                         ChapterPager(
