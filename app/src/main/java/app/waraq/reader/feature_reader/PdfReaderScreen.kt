@@ -900,7 +900,7 @@ private fun PdfPage(
         var dragCurrent by remember { mutableStateOf<Offset?>(null) }
         var loupeAt by remember(pageIndex, previewLoupe) {
             mutableStateOf(
-                if (previewLoupe) Offset(baseWidth * 0.5f, baseHeight * 0.42f)
+                if (previewLoupe) Offset(baseWidth * 0.5f, baseHeight * 0.30f)
                 else null
             )
         }
