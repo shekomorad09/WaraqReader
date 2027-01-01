@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.waraq.reader.core.diag.WaraqDiag
 import app.waraq.reader.core.i18n.LanguageStore
 import app.waraq.reader.core.theme.WaraqTheme
 
@@ -31,6 +32,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WaraqDiag.init(filesDir)
+        WaraqDiag.info(
+            "app",
+            "start version=5.1 language=${LanguageStore.language(this)} " +
+                "appearance=${LanguageStore.appearance(this)}"
+        )
         enableEdgeToEdge()
         incomingUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
         incomingGrantFlags = intent?.flags ?: 0
@@ -56,12 +63,14 @@ class MainActivity : ComponentActivity() {
                             language = language,
                             appearance = appearance,
                             onLanguageChange = { chosen ->
+                                WaraqDiag.info("settings", "language=$chosen")
                                 LanguageStore.setLanguage(this@MainActivity, chosen)
                                 language = chosen
                                 // Recreate so every string and direction flips.
                                 recreate()
                             },
                             onAppearanceChange = { chosen ->
+                                WaraqDiag.info("settings", "appearance=$chosen")
                                 LanguageStore.setAppearance(this@MainActivity, chosen)
                                 appearance = chosen
                             }

@@ -1,6 +1,6 @@
 # ورق — WaraqReader
 
-![v4.3](https://img.shields.io/badge/version-v5.0-0D8A6F)
+![v5.1](https://img.shields.io/badge/version-v5.1-0D8A6F)
 ![minSdk 28](https://img.shields.io/badge/minSdk-28-1E2829)
 ![0 Permissions](https://img.shields.io/badge/permissions-0-D4A843)
 ![100% Offline](https://img.shields.io/badge/offline-100%25-0D8A6F)
@@ -84,6 +84,17 @@ Android SDK على جهازك:
    والحجم، ويرفع APK الموقّع مع SHA-256، ويمسح المفتاح من الـ runner.
 4. لا تلتزم ملف `.jks` أو أي كلمة مرور في المستودع أبداً. إن غابت
    الأسرار يشرح الـ workflow ما يجب إضافته ويتوقف بهدوء.
+
+### جديد v5.1
+
+- إصلاحات اختبار الضغط على Galaxy M30s: منتقي CSV بكل أنواع MIME
+  القديمة، DOCX مختلط بالتسلسل الكامل (عناوين/تنسيقات/قوائم/جدول/
+  صورة)، PPTX بجداول وصور ومستويات متداخلة وزر «السابقة» في ملء
+  الشاشة، XLSX بتواريخ ونسب ومنطقي ومعادلات وΣ ذكية وورقة فارغة
+  هادئة.
+- واجهة جداول بملء الشاشة (شريط 44dp، شبكة 75–85%، Bottom Sheets،
+  شريط أوراق سفلي 40dp)، مكتبة Editorial مدمجة مع عزل Bidi لأسماء
+  الملفات، وسجل تشخيص أوفلاين في الإعدادات (بيانات وصفية فقط).
 
 ### جديد v5.0
 
@@ -219,6 +230,16 @@ The signed release build runs entirely on GitHub Actions
    uploads the signed APK + SHA-256, and wipes the key from the runner.
 4. Never commit a `.jks` file or any password. With secrets missing,
    the workflow explains what to add and stops cleanly.
+
+### What's new in v5.1
+
+- Galaxy M30s stress-test fixes: CSV picker legacy MIME types, DOCX
+  mixed blocks in full order (headings/spans/lists/table/image), PPTX
+  tables/images/nesting levels plus a Previous button in fullscreen,
+  XLSX dates/percents/booleans/formulas/smart Sigma/empty sheet.
+- Full-screen tables UI (44dp toolbar, 75-85% grid, bottom sheets,
+  40dp sheet bar), compact Editorial library with Bidi-isolated file
+  names, and an offline diagnostic log in Settings (metadata only).
 
 ### What's new in v5.0
 

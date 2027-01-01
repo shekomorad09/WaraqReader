@@ -54,6 +54,10 @@ object FileRouter {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "text/csv",
         "text/comma-separated-values",
+        "application/csv",
+        "text/x-csv",
+        "application/x-csv",
+        "text/tsv",
         "application/vnd.ms-powerpoint",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "application/epub+zip",
@@ -63,6 +67,39 @@ object FileRouter {
         "application/rtf",
         "text/rtf",
         "text/tab-separated-values"
+    )
+
+    /**
+     * MIME types handed to the SAF document picker (v5.1). Android 9 /
+     * Samsung Files reports CSV files under several legacy types
+     * (text/comma-separated-values, application/csv, text/x-csv,
+     * application/x-csv, text/tsv) and greys the file out when the
+     * reported type is missing here — the M30s stress test proved it.
+     * application/octet-stream stays as the safe fallback; the real
+     * type is always decided by MagicBytesDetector after picking.
+     */
+    val pickerMimeTypes: Array<String> = arrayOf(
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "text/csv",
+        "text/comma-separated-values",
+        "application/csv",
+        "text/x-csv",
+        "application/x-csv",
+        "text/tsv",
+        "text/tab-separated-values",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/epub+zip",
+        "text/plain",
+        "text/html",
+        "text/markdown",
+        "application/rtf",
+        "text/rtf",
+        "application/octet-stream"
     )
 
     fun extensionOf(name: String?): String =
@@ -91,8 +128,9 @@ object FileRouter {
             "application/msword" -> DocKind.LEGACY_DOC
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> DocKind.XLSX
             "application/vnd.ms-excel" -> DocKind.LEGACY_XLS
-            "text/csv", "text/comma-separated-values" -> DocKind.CSV
-            "text/tab-separated-values" -> DocKind.TSV
+            "text/csv", "text/comma-separated-values", "application/csv",
+            "text/x-csv", "application/x-csv" -> DocKind.CSV
+            "text/tsv", "text/tab-separated-values" -> DocKind.TSV
             "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> DocKind.PPTX
             "application/vnd.ms-powerpoint" -> DocKind.LEGACY_PPT
             "application/epub+zip" -> DocKind.EPUB

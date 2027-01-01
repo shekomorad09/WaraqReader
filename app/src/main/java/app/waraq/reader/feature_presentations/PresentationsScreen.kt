@@ -76,6 +76,9 @@ import app.waraq.reader.core.theme.WaraqColors
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.feature_library.EmptyShelf
 import app.waraq.reader.feature_library.RecentRow
+import app.waraq.reader.core.i18n.Bidi
+import app.waraq.reader.feature_reader.EmbeddedImageView
+import app.waraq.reader.feature_reader.EmbeddedTable
 
 /** Presentations tab: PPT/PPTX collection. */
 @Composable
@@ -355,17 +358,31 @@ private fun SlidesFullscreenDialog(
         val window = activity?.window
         val previousOrientation = activity?.requestedOrientation
             ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (window != null) {
-            WindowInsetsControllerCompat(window, window.decorView).apply {
+        val controller = window?.let {
+            WindowInsetsControllerCompat(it, it.decorView)
+        }
+        val previousLightStatus = controller?.isAppearanceLightStatusBars
+        val previousLightNav = controller?.isAppearanceLightNavigationBars
+        if (controller != null) {
+            controller.apply {
                 hide(WindowInsetsCompat.Type.systemBars())
                 systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                // Transient bars reappear over the ivory/gold slide:
+                // dark icons stay readable there (v5.1 M30s fix).
+                isAppearanceLightStatusBars = true
+                isAppearanceLightNavigationBars = true
             }
         }
         onDispose {
-            if (window != null) {
-                WindowInsetsControllerCompat(window, window.decorView)
-                    .show(WindowInsetsCompat.Type.systemBars())
+            if (controller != null) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                previousLightStatus?.let {
+                    controller.isAppearanceLightStatusBars = it
+                }
+                previousLightNav?.let {
+                    controller.isAppearanceLightNavigationBars = it
+                }
             }
             activity?.requestedOrientation = previousOrientation
         }
@@ -449,6 +466,25 @@ private fun SlidesFullscreenStage(
                             tint = WaraqColors.WarmIvory
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    (index - 1).coerceAtLeast(0)
+                                )
+                            }
+                        },
+                        enabled = index > 0
+                    ) {
+                        Text(
+                            text = stringResource(R.string.previous_slide),
+                            color = if (index > 0) {
+                                WaraqColors.AntiqueGold
+                            } else {
+                                WaraqColors.WarmIvory.copy(alpha = 0.35f)
+                            }
+                        )
+                    }
                     Text(
                         text = stringResource(
                             R.string.slide_of, index + 1, slides.size
@@ -464,13 +500,20 @@ private fun SlidesFullscreenStage(
                             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                         }
                     }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_rotate),
-                            contentDescription = stringResource(
-                                R.string.rotate_screen
-                            ),
-                            tint = WaraqColors.WarmIvory
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_rotate),
+                                contentDescription = stringResource(
+                                    R.string.rotate_screen
+                                ),
+                                tint = WaraqColors.AntiqueGold
+                            )
+                            Text(
+                                text = stringResource(R.string.rotate_short),
+                                color = WaraqColors.AntiqueGold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                     IconButton(onClick = { showNotesSheet = true }) {
                         Icon(
@@ -608,25 +651,41 @@ private fun SlideCard(slide: IrBlock.SlideBlock, modifier: Modifier = Modifier) 
             ) {
                 if (slide.title.isNotBlank()) {
                     Text(
-                        text = slide.title,
+                        text = Bidi.isolateLatinRuns(slide.title),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                slide.bullets.forEach { bullet ->
-                    Row {
+                slide.bullets.forEachIndexed { bulletIndex, bullet ->
+                    val level = slide.levelOf(bulletIndex)
+                    Row(
+                        modifier = Modifier.padding(start = (level * 22).dp)
+                    ) {
                         Text(
-                            text = "•  ",
+                            text = if (level == 0) "•  " else "–  ",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = bullet,
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = Bidi.isolateLatinRuns(bullet),
+                            style = if (level == 0) {
+                                MaterialTheme.typography.bodyLarge
+                            } else {
+                                MaterialTheme.typography.bodyMedium
+                            },
+                            color = if (level == 0) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
+                // Structured slide tables and images (v5.1): real grid
+                // and framed picture instead of flattened/dropped cells.
+                slide.tables.forEach { table -> EmbeddedTable(rows = table) }
+                slide.images.forEach { image -> EmbeddedImageView(image = image) }
             }
         }
     }

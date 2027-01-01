@@ -47,6 +47,7 @@ import app.waraq.reader.core.file_router.FileRouter
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.core.file_router.RecentFilesStore
 import app.waraq.reader.core.file_router.takeReadPermission
+import app.waraq.reader.core.diag.WaraqDiag
 import app.waraq.reader.core.resume.RecentCacheStore
 import app.waraq.reader.core.resume.ResumeError
 import app.waraq.reader.core.resume.ResumeErrors
@@ -118,6 +119,11 @@ fun WaraqApp(
         val persistable = context.takePersistableReadPermission(uri, grantFlags)
         currentUri = uri
         val name = recent?.name ?: FileRouter.displayName(context, uri)
+        WaraqDiag.info(
+            "open",
+            "attempt name=$name mime=${FileRouter.mimeTypeOf(context, uri)} " +
+                "persistable=$persistable"
+        )
         openDocument = OpenDocument.Loading(name)
         pendingParse = PendingParse(uri, name, persistable, recent)
     }
@@ -167,25 +173,9 @@ fun WaraqApp(
     }
 
     fun pickFile() {
-        documentPicker.launch(
-            arrayOf(
-                "application/pdf",
-                "application/msword",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "application/vnd.ms-excel",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "text/csv",
-                "application/vnd.ms-powerpoint",
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                "application/epub+zip",
-                "text/plain",
-                "text/html",
-                "text/markdown",
-                "application/rtf",
-                "text/tab-separated-values",
-                "application/octet-stream"
-            )
-        )
+        // v5.1: full CSV/TSV legacy MIME list so Android 9 / Samsung
+        // Files never greys a .csv out of the picker.
+        documentPicker.launch(FileRouter.pickerMimeTypes)
     }
 
     LaunchedEffect(incomingUri) {
@@ -199,6 +189,7 @@ fun WaraqApp(
     LaunchedEffect(loading?.title, pendingParse) {
         val pending = pendingParse ?: return@LaunchedEffect
         if (loading == null) return@LaunchedEffect
+        val parseStartedAt = System.currentTimeMillis()
         val outcome = withContext(Dispatchers.IO) {
             try {
                 val bytes = try {
@@ -233,6 +224,12 @@ fun WaraqApp(
                     FileRouter.mimeTypeOf(context, pending.uri)
                 )
                 val kind = detection.kind
+                WaraqDiag.info(
+                    "detect",
+                    "name=${pending.name} size=${bytes.size} kind=$kind " +
+                        "container=${detection.container} " +
+                        "evidence=${detection.evidence}"
+                )
                 // No persistable grant (typical ACTION_VIEW): mirror a
                 // read-only copy so continue-reading survives restarts.
                 val cacheName = if (!pending.persistable && !pending.fromMirror) {
@@ -262,10 +259,28 @@ fun WaraqApp(
                             Uri.fromFile(cacheStore.mirrorFile(cacheName))
                         else -> pending.uri
                     }
+                    WaraqDiag.info(
+                        "parse",
+                        "name=${pending.name} parser=PDF " +
+                            "durationMs=${System.currentTimeMillis() - parseStartedAt}"
+                    )
                     OpenDocument.Pdf(pending.name, pdfUri)
                 } else {
                     val content = DocumentParsers.parseDetected(
-                        pending.name, detection, bytes
+                        pending.name, detection, bytes,
+                        arabic = language == "ar"
+                    )
+                    content.warnings.forEach { warning ->
+                        WaraqDiag.warn("parse", "name=${pending.name} $warning")
+                    }
+                    WaraqDiag.info(
+                        "parse",
+                        "name=${pending.name} parser=$kind " +
+                            "durationMs=${System.currentTimeMillis() - parseStartedAt} " +
+                            "blocks=${content.blocks.size} " +
+                            "slides=${content.slides.size} " +
+                            "sheets=${content.sheets.size} " +
+                            "chapters=${content.chapters.size}"
                     )
                     // FTS4 index of extracted text for instant search.
                     runCatching {
@@ -276,6 +291,12 @@ fun WaraqApp(
                     OpenDocument.Parsed(content)
                 }
             } catch (e: Exception) {
+                WaraqDiag.error(
+                    "open",
+                    "failed name=${pending.name} " +
+                        "durationMs=${System.currentTimeMillis() - parseStartedAt}",
+                    e
+                )
                 val resumeError = ResumeErrors.classify(e)
                 val recent = pending.recent
                 if (recent != null && resumeError != ResumeError.UNREADABLE) {
@@ -338,7 +359,10 @@ fun WaraqApp(
                     initialPage = recentForPdf?.lastPage ?: 0,
                     initialScale = recentForPdf?.lastScale ?: 1f,
                     initialOffsetY = recentForPdf?.lastOffsetY ?: 0f,
-                    onBack = { openDocument = null },
+                    onBack = {
+                        WaraqDiag.info("close", "name=${doc.title} kind=PDF")
+                        openDocument = null
+                    },
                     onQuoteText = { card -> shareQuoteText(context, card) },
                     onQuoteImage = { card -> shareQuoteImage(context, card) },
                     onProgress = { page, total ->
@@ -373,7 +397,13 @@ fun WaraqApp(
                 }
                 is OpenDocument.Parsed -> ReaderScreen(
                     content = doc.content,
-                    onBack = { openDocument = null },
+                    onBack = {
+                        WaraqDiag.info(
+                            "close",
+                            "name=${doc.content.title} kind=${doc.content.kind}"
+                        )
+                        openDocument = null
+                    },
                     onQuoteText = { card -> shareQuoteText(context, card) },
                     onQuoteImage = { card -> shareQuoteImage(context, card) },
                     onCopyTable = { format, rows -> copyTable(context, format, rows) },

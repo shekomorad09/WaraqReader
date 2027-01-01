@@ -34,7 +34,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.core.document.DocumentIR
 import app.waraq.reader.core.document.IrBlock
+import app.waraq.reader.core.diag.DiagEntry
+import app.waraq.reader.core.diag.DiagLevel
+import app.waraq.reader.core.document.IrImage
 import app.waraq.reader.core.document.IrMetadata
+import app.waraq.reader.core.document.TextSpan
 import app.waraq.reader.core.file_router.ContainerKind
 import app.waraq.reader.core.file_router.DiagnosticReason
 import app.waraq.reader.core.file_router.DocKind
@@ -861,6 +865,240 @@ class ScreenshotTest {
                 initialQuery = "ورق",
                 initialSort = LibrarySort.SIZE
             )
+        }
+    }
+
+    private fun sampleImageBytes(): ByteArray {
+        val bitmap = Bitmap.createBitmap(800, 300, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(0x0D, 0x8A, 0x6F))
+        val gold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0xD4, 0xA8, 0x43)
+        }
+        canvas.drawCircle(640f, 90f, 62f, gold)
+        val ivory = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0xF6, 0xF0, 0xE1)
+            textSize = 54f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("Waraq Editorial", 60f, 170f, ivory)
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
+
+    @Test
+    fun docxMixedBlocksAr() {
+        val content = ReaderContent(
+            title = "03_document_rich_blocks.docx",
+            kind = DocKind.DOCX,
+            ir = DocumentIR(
+                metadata = IrMetadata(
+                    "03_document_rich_blocks.docx", DocKind.DOCX, rtl = true
+                ),
+                blocks = listOf(
+                    IrBlock.Paragraph("تقرير المبيعات الشهري", headingLevel = 1),
+                    IrBlock.Paragraph(
+                        "فقرة فيها غامق ومائل ومسطّر داخل النص نفسه",
+                        spans = listOf(
+                            TextSpan("فقرة فيها "),
+                            TextSpan("غامق", bold = true),
+                            TextSpan(" و"),
+                            TextSpan("مائل", italic = true),
+                            TextSpan(" و"),
+                            TextSpan("مسطّر", underline = true),
+                            TextSpan(" داخل النص نفسه")
+                        )
+                    ),
+                    IrBlock.ListBlock(listOf("نقطة أولى", "نقطة ثانية")),
+                    IrBlock.ListBlock(
+                        listOf("خطوة أولى", "خطوة ثانية"), ordered = true
+                    ),
+                    IrBlock.TableBlock(
+                        listOf(
+                            listOf("الصنف", "الكمية", "السعر"),
+                            listOf("دفاتر", "12", "45"),
+                            listOf("أقلام حبر", "30", "25")
+                        )
+                    ),
+                    IrBlock.ImageBlock(IrImage(sampleImageBytes(), "صورة مضمّنة")),
+                    IrBlock.Paragraph("فقرة ختامية بعد الجدول والصورة")
+                )
+            )
+        )
+        capture("docx_mixed_blocks_ar") {
+            ReaderScreen(
+                content = content,
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                onCopyTable = { _, _ -> },
+                onShareTable = {}
+            )
+        }
+    }
+
+    @Test
+    fun slidesTableAr() {
+        val slides = listOf(
+            IrBlock.SlideBlock(
+                title = "جدول المبيعات",
+                bullets = emptyList(),
+                tables = listOf(
+                    listOf(
+                        listOf("الصنف", "الكمية", "السعر", "المجموع"),
+                        listOf("دفاتر", "12", "45", "540"),
+                        listOf("أقلام حبر", "30", "25", "750"),
+                        listOf("ورق طباعة", "5", "180", "900")
+                    )
+                )
+            ),
+            IrBlock.SlideBlock(
+                title = "صورة المنتج",
+                bullets = listOf("صورة مضمّنة داخل الشريحة"),
+                images = listOf(IrImage(sampleImageBytes()))
+            )
+        )
+        capture("slides_table_ar") {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                SlideStage(
+                    title = "01_slides_arabic_notes_images.pptx",
+                    slides = slides,
+                    onQuoteSlide = { _, _ -> },
+                    onShareSlide = { _, _ -> }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun slidesFullscreenNavAr() {
+        val slides = listOf(
+            IrBlock.SlideBlock("الافتتاحية", listOf("أهلاً بالحضور")),
+            IrBlock.SlideBlock(
+                title = "الخطة القادمة",
+                bullets = listOf(
+                    "نقطة رئيسية",
+                    "نقطة فرعية بمستوى أعمق",
+                    "تفصيل أدق",
+                    "The plan ships in March. ثم نراجع النتائج"
+                ),
+                bulletLevels = listOf(0, 1, 2, 0),
+                notes = "اشرح خطوات الخطة بالترتيب."
+            ),
+            IrBlock.SlideBlock("الخلاصة", listOf("الحفاظ على الأسعار"))
+        )
+        capture("slides_fullscreen_nav_ar") {
+            SlideStage(
+                title = "01_slides_arabic_notes_images.pptx",
+                slides = slides,
+                onQuoteSlide = { _, _ -> },
+                onShareSlide = { _, _ -> },
+                initialIndex = 1,
+                previewFullscreen = true
+            )
+        }
+    }
+
+    @Test
+    fun tablesMaximizedAr() {
+        val header = listOf("ID", "التاريخ", "نشط", "النسبة", "المبلغ")
+        val body = (1..20).map { index ->
+            listOf(
+                index.toString(),
+                "2026-0${(index % 9) + 1}-15",
+                if (index % 2 == 0) "نعم" else "لا",
+                "${10 + index}%",
+                "${index * 150}"
+            )
+        }
+        capture("tables_maximized_ar") {
+            Box(Modifier.fillMaxSize().padding(8.dp)) {
+                TableResultCard(
+                    title = "02_workbook_multisheet_stress.xlsx",
+                    sheets = listOf(
+                        SheetData("البيانات", listOf(header) + body),
+                        SheetData("Empty_Sheet", emptyList()),
+                        SheetData("ملخص", listOf(listOf("البند", "القيمة")))
+                    ),
+                    onCopyTable = { _, _ -> },
+                    onShareTable = {},
+                    fullHeight = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun libraryEditorialAr() {
+        val recents = listOf(
+            RecentFile(
+                "content://sample/1", "02_workbook_multisheet_stress.xlsx",
+                DocKind.XLSX, 1798761600000L, sizeBytes = 248_000, pinned = true
+            ),
+            RecentFile(
+                "content://sample/2", "كتاب-الورق-والحبر.pdf",
+                DocKind.PDF, 1798675200000L,
+                lastPage = 41, totalPages = 180, sizeBytes = 4_200_000
+            ),
+            RecentFile(
+                "content://sample/3", "03_document_rich_blocks.docx",
+                DocKind.DOCX, 1798588800000L, sizeBytes = 96_000
+            ),
+            RecentFile(
+                "content://sample/4", "01_slides_arabic_notes_images.pptx",
+                DocKind.PPTX, 1798502400000L, sizeBytes = 512_000
+            ),
+            RecentFile(
+                "content://sample/5", "رواية-الورق.epub",
+                DocKind.EPUB, 1798416000000L, sizeBytes = 1_800_000
+            ),
+            RecentFile(
+                "content://sample/6", "06_table_arabic_quoted_multiline.csv",
+                DocKind.CSV, 1798329600000L, sizeBytes = 12_000
+            )
+        )
+        capture("library_editorial_ar") {
+            LibraryScreen(
+                recents = recents,
+                onOpenFile = {},
+                onOpenRecent = {},
+                onOpenSettings = {}
+            )
+        }
+    }
+
+    @Test
+    fun settingsDiagLogsAr() {
+        val entries = listOf(
+            DiagEntry(
+                1798761600000L, DiagLevel.INFO, "app",
+                "start version=5.1 language=ar appearance=system"
+            ),
+            DiagEntry(
+                1798761605000L, DiagLevel.INFO, "open",
+                "attempt name=06_table_arabic.csv mime=text/csv persistable=true"
+            ),
+            DiagEntry(
+                1798761605100L, DiagLevel.INFO, "detect",
+                "name=06_table_arabic.csv size=4210 kind=CSV " +
+                    "container=TEXT evidence=extension/mime"
+            ),
+            DiagEntry(
+                1798761605200L, DiagLevel.WARN, "parse",
+                "name=02_workbook.xlsx empty-sheet:Empty_Sheet"
+            ),
+            DiagEntry(
+                1798761605300L, DiagLevel.INFO, "parse",
+                "name=02_workbook.xlsx parser=XLSX durationMs=84 sheets=3"
+            ),
+            DiagEntry(
+                1798761605400L, DiagLevel.ERROR, "open",
+                "failed name=broken.docx | IllegalStateException: corrupt zip"
+            )
+        )
+        capture("settings_diag_logs_ar") {
+            DiagLogsScreen(onBack = {}, previewEntries = entries)
         }
     }
 }

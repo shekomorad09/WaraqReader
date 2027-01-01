@@ -32,7 +32,12 @@ object DocumentParsers {
     fun parse(title: String, kind: DocKind, bytes: ByteArray): ReaderContent =
         parseDetected(title, MagicBytesDetector.detect(bytes, title), bytes)
 
-    fun parseDetected(title: String, detection: Detection, bytes: ByteArray): ReaderContent {
+    fun parseDetected(
+        title: String,
+        detection: Detection,
+        bytes: ByteArray,
+        arabic: Boolean = true
+    ): ReaderContent {
         if (bytes.isEmpty()) {
             throw DocumentParseException(
                 diagnostic(title, detection, bytes, DiagnosticReason.EMPTY)
@@ -46,18 +51,49 @@ object DocumentParsers {
         val content = when (detection.kind) {
             DocKind.DOCX -> {
                 val blocks = OfficeXmlParsers.parseDocxBlocks(bytes)
-                irContent(title, detection.kind, blocks.ifEmpty {
-                    paragraphs(OfficeXmlParsers.parseDocx(bytes))
-                })
+                val mediaCount = MagicBytesDetector.zipEntryNames(bytes)
+                    .count { it.startsWith("word/media/") }
+                val imageCount = blocks.count { it is IrBlock.ImageBlock }
+                val warnings = if (mediaCount > imageCount) {
+                    listOf("unsupported-images:${mediaCount - imageCount}")
+                } else {
+                    emptyList()
+                }
+                irContent(
+                    title, detection.kind,
+                    blocks.ifEmpty {
+                        paragraphs(OfficeXmlParsers.parseDocx(bytes))
+                    },
+                    warnings = warnings
+                )
             }
             DocKind.PPTX -> {
                 val slides = OfficeXmlParsers.parsePptxSlides(bytes).map {
-                    IrBlock.SlideBlock(it.title, it.bullets, it.notes)
+                    IrBlock.SlideBlock(
+                        title = it.title,
+                        bullets = it.bullets,
+                        notes = it.notes,
+                        bulletLevels = it.bulletLevels,
+                        tables = it.tables,
+                        images = it.images
+                    )
                 }
                 irContent(title, detection.kind, slides)
             }
             DocKind.XLSX -> {
-                val sheets = OfficeXmlParsers.parseXlsxSheets(bytes)
+                val sheets = OfficeXmlParsers.parseXlsxSheets(bytes, arabic)
+                val warnings = buildList {
+                    sheets.forEach { sheet ->
+                        if (sheet.rows.isEmpty()) {
+                            add("empty-sheet:${sheet.name}")
+                        }
+                        val formulaCells = sheet.rows.flatten()
+                            .count { it.startsWith("=") }
+                        if (formulaCells > 0) {
+                            add("formula-no-cached-value:$formulaCells")
+                        }
+                    }
+                }
                 irContent(
                     title, detection.kind,
                     listOf(
@@ -65,7 +101,8 @@ object DocumentParsers {
                             rows = sheets.firstOrNull()?.rows.orEmpty(),
                             sheets = sheets
                         )
-                    )
+                    ),
+                    warnings = warnings
                 )
             }
             DocKind.CSV, DocKind.TSV -> {
@@ -163,6 +200,8 @@ object DocumentParsers {
         }
         val hasContent = content.blocks.isNotEmpty() &&
             (content.text.isNotBlank() || content.table.isNotEmpty() ||
+                content.sheets.isNotEmpty() ||
+                content.blocks.any { it is IrBlock.ImageBlock } ||
                 content.slides.isNotEmpty()) ||
             content.chapters.isNotEmpty() || content.html != null ||
             content.kind == DocKind.PDF
@@ -235,6 +274,7 @@ object DocumentParsers {
                         is IrBlock.TableBlock ->
                             it.rows.firstOrNull()?.joinToString(" ").orEmpty()
                         is IrBlock.ListBlock -> it.items.firstOrNull().orEmpty()
+                        is IrBlock.ImageBlock -> it.image.alt
                     }
                 }),
                 legacyOffice = legacyOffice,

@@ -53,8 +53,14 @@ fun SettingsScreen(
     cacheBytes: Long = 0L,
     cacheFiles: Int = 0,
     cacheLimitBytes: Long = 150L * 1024 * 1024,
-    onClearCache: () -> Long = { 0L }
+    onClearCache: () -> Long = { 0L },
+    initialShowDiag: Boolean = false
 ) {
+    var showDiag by remember { mutableStateOf(initialShowDiag) }
+    if (showDiag) {
+        DiagLogsScreen(onBack = { showDiag = false }, modifier = modifier)
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -140,6 +146,30 @@ fun SettingsScreen(
             limitBytes = cacheLimitBytes,
             onClearCache = onClearCache
         )
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(
+                    text = stringResource(R.string.diag_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.diag_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { showDiag = true }) {
+                    Text(stringResource(R.string.diag_open))
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         CollaborationBadge()
         Spacer(Modifier.height(24.dp))

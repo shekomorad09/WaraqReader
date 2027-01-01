@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
+import app.waraq.reader.core.diag.WaraqDiag
 import app.waraq.reader.core.search.SearchHit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -323,6 +324,11 @@ fun PdfReaderScreen(
                 )
                 val pageBookmarked = bookmarks.any { it.pageIndex == currentPage }
                 IconButton(onClick = {
+                    WaraqDiag.info(
+                        "bookmark",
+                        "toggle page=${currentPage + 1} " +
+                            "added=${!pageBookmarked}"
+                    )
                     bookmarks = if (previewBookmarks != null) {
                         PdfBookmarksLogic.toggle(bookmarks, documentUri, currentPage)
                             .let { PdfBookmarksLogic.forUri(it, documentUri) }

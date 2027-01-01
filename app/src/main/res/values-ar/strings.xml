@@ -222,4 +222,27 @@
     <string name="cache_clear_body">ستُحذف فقط النسخ المرآة المحلية داخل التطبيق. ملفاتك الأصلية لن تتأثر.</string>
     <string name="cache_cleared">تم تحرير %1$s</string>
     <string name="library_no_matches">لا ملفات مطابقة لبحثك.</string>
+    <string name="open_in_full_table">فتح في عارض الجداول الكامل</string>
+    <string name="embedded_image">صورة مضمّنة</string>
+    <string name="image_unavailable">صيغة هذه الصورة لا يمكن عرضها</string>
+    <string name="empty_sheet_title">هذه الورقة فارغة</string>
+    <string name="empty_sheet_body">لا صفوف في هذه الورقة. اختر ورقة أخرى من الأسفل.</string>
+    <string name="table_filter">تصفية</string>
+    <string name="table_export_share">تصدير / مشاركة</string>
+    <string name="table_active_filters">%1$d نشطة</string>
+    <string name="sort_by">فرز</string>
+    <string name="diag_title">سجل التشخيص</string>
+    <string name="diag_hint">بيانات وصفية فقط (الاسم، النوع، الحجم، المحلّل، المدة) — لا محتوى مستندات أبداً. محفوظ على هذا الجهاز فقط.</string>
+    <string name="diag_filter_all">الكل</string>
+    <string name="diag_filter_warnings">تحذيرات</string>
+    <string name="diag_filter_errors">أخطاء</string>
+    <string name="diag_copy">نسخ</string>
+    <string name="diag_share">مشاركة</string>
+    <string name="diag_save_txt">حفظ .txt</string>
+    <string name="diag_clear">مسح السجل</string>
+    <string name="diag_clear_title">مسح سجل التشخيص؟</string>
+    <string name="diag_clear_body">ستُحذف كل سطور التشخيص المسجلة على هذا الجهاز.</string>
+    <string name="diag_empty">لا سطور تشخيص بعد. افتح ملفاً ثم عد إلى هنا.</string>
+    <string name="diag_open">فتح سجل التشخيص</string>
+    <string name="rotate_short">تدوير</string>
 </resources>

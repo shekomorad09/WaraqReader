@@ -30,7 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -59,11 +62,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
 import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
+import app.waraq.reader.core.diag.WaraqDiag
+import app.waraq.reader.core.i18n.Bidi
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.feature_library.EmptyShelf
 import app.waraq.reader.feature_library.RecentRow
@@ -184,7 +190,7 @@ fun TableResultCard(
  * vertical record view on long-press, pinned comparison row, cell
  * preview, and copy/share with a filtered-only option.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TableResultCard(
     title: String,
@@ -225,6 +231,9 @@ fun TableResultCard(
     var rtlOverride by remember(sheet) { mutableStateOf<Boolean?>(null) }
     val tableRtl = rtlOverride ?: autoRtl
     var quickValue by remember(sheet) { mutableStateOf<String?>(null) }
+    var showSearch by remember(sheet) { mutableStateOf(initialQuery.isNotBlank()) }
+    var showFilterSheet by remember(sheet) { mutableStateOf(false) }
+    var showExportSheet by remember(sheet) { mutableStateOf(false) }
 
     // v4.2: heavy table work off the Main thread (produceState +
     // Dispatchers.Default), 150ms search debounce, bounded sampling.
@@ -234,11 +243,11 @@ fun TableResultCard(
         debouncedQuery = query
     }
     val numericColumnsState = produceState<Set<Int>>(
-        if (rows.size <= 2000) TableGridLogic.numericColumns(rows)
+        if (rows.size <= 2000) TableGridLogic.summableColumns(rows)
         else emptySet(), rows
     ) {
         value = withContext(Dispatchers.Default) {
-            TableGridLogic.numericColumns(rows)
+            TableGridLogic.summableColumns(rows)
         }
     }
     val numericColumns = numericColumnsState.value
@@ -324,7 +333,15 @@ fun TableResultCard(
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { stream ->
                     stream.write(csv.toByteArray(Charsets.UTF_8))
-                }
+                } ?: error("no output stream")
+            }.onSuccess {
+                WaraqDiag.info(
+                    "export",
+                    "csv saved rows=${csv.lines().size} bytes=" +
+                        csv.toByteArray(Charsets.UTF_8).size
+                )
+            }.onFailure { error ->
+                WaraqDiag.error("export", "csv save failed", error)
             }
         }
     }
@@ -338,227 +355,415 @@ fun TableResultCard(
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    val isEmptySheet = TableGridLogic.isEmptySheet(rows)
+    val activeFilters = (if (query.isNotBlank()) 1 else 0) +
+        (if (quickValue != null) 1 else 0)
+
+    Box(
+        modifier = if (fullHeight) {
+            modifier.fillMaxSize()
+        } else {
+            modifier.fillMaxWidth()
+        }
     ) {
-        Column(Modifier.padding(18.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
-            Text(
-                text = stringResource(
-                    R.string.sheet_rows,
-                    rows.size,
-                    rows.maxOfOrNull { it.size } ?: 0
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (sheets.size > 1) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    sheets.forEachIndexed { index, item ->
-                        FilterChip(
-                            selected = index == sheetIndex,
-                            onClick = { sheetIndex = index },
-                            label = { Text(item.name) }
-                        )
-                    }
-                }
+        Surface(
+            shape = RoundedCornerShape(if (fullHeight) 16.dp else 24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp,
+            modifier = if (fullHeight) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.fillMaxWidth()
             }
-            Spacer(Modifier.height(10.dp))
-            // Table toolbar: pin first column + direction override.
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (fullHeight) 8.dp else 14.dp,
+                    vertical = if (fullHeight) 4.dp else 12.dp
+                )
             ) {
-                FilterChip(
-                    selected = pinFirstColumn,
-                    onClick = { pinFirstColumn = !pinFirstColumn },
-                    label = {
+                // Compact 44dp toolbar (v5.1): the grid below takes
+                // 75-85% of the screen instead of the old ~25%.
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            stringResource(
-                                if (pinFirstColumn) R.string.unpin_first_column
-                                else R.string.pin_first_column
-                            )
+                            text = Bidi.isolate(title),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.sheet_rows,
+                                rows.size,
+                                rows.maxOfOrNull { it.size } ?: 0
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
-                )
-                FilterChip(
-                    selected = tableRtl,
-                    onClick = { rtlOverride = !tableRtl },
-                    label = {
-                        Text(
-                            stringResource(
-                                if (tableRtl) R.string.table_direction_rtl
-                                else R.string.table_direction_ltr
+                    if (!isEmptySheet) {
+                        IconButton(onClick = { showSearch = !showSearch }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.search),
+                                tint = if (showSearch) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { showFilterSheet = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_filter),
+                                    contentDescription = stringResource(
+                                        R.string.table_filter
+                                    ),
+                                    tint = if (activeFilters > 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            if (activeFilters > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Text(
+                                        text = activeFilters.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.padding(
+                                            horizontal = 5.dp, vertical = 1.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { pinFirstColumn = !pinFirstColumn }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pin),
+                                contentDescription = stringResource(
+                                    if (pinFirstColumn) {
+                                        R.string.unpin_first_column
+                                    } else {
+                                        R.string.pin_first_column
+                                    }
+                                ),
+                                tint = if (pinFirstColumn) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        Text(
+                            text = if (tableRtl) "RTL" else "LTR",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { rtlOverride = !tableRtl }
+                                .padding(horizontal = 6.dp, vertical = 8.dp)
                         )
-                    }
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text(stringResource(R.string.table_search_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (query.isNotBlank() || quickValue != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (visibleBody.isEmpty()) {
-                        stringResource(R.string.table_no_matches)
-                    } else {
-                        stringResource(R.string.table_matches, visibleBody.size)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            quickFilter?.let { (_, values) ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.quick_filter),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    lazyItems(values) { value ->
-                        FilterChip(
-                            selected = quickValue == value,
-                            onClick = {
-                                quickValue = if (quickValue == value) null else value
-                            },
-                            label = { Text(value) }
-                        )
+                        IconButton(onClick = { showExportSheet = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_share),
+                                contentDescription = stringResource(
+                                    R.string.table_export_share
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-            }
-            if (processing && rows.size > 2000) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp)
-                )
-            }
-            stats?.let { columnStats ->
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = 12.dp, vertical = 8.dp
-                        )
-                    ) {
-                    Text(
-                        text = stringResource(
-                            R.string.table_stats_full,
-                            TableGridLogic.formatNumber(columnStats.min),
-                            TableGridLogic.formatNumber(columnStats.max),
-                            TableGridLogic.formatNumber(columnStats.sum),
-                            TableGridLogic.formatNumber(columnStats.average),
-                            columnStats.count
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+
+                if (!isEmptySheet && showSearch) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(stringResource(R.string.table_search_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     if (query.isNotBlank() || quickValue != null) {
                         Text(
-                            text = stringResource(
-                                R.string.table_stats_filtered,
-                                visibleBody.size,
-                                (rows.size - 1).coerceAtLeast(0)
-                            ),
+                            text = if (visibleBody.isEmpty()) {
+                                stringResource(R.string.table_no_matches)
+                            } else {
+                                stringResource(
+                                    R.string.table_matches, visibleBody.size
+                                )
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-                    }
+                    Spacer(Modifier.height(6.dp))
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            TableGrid(
-                header = header,
-                body = visibleIndexed,
-                numericColumns = numericColumns,
-                sortColumn = sortColumn,
-                sortAscending = sortAscending,
-                pinFirstColumn = pinFirstColumn,
-                tableRtl = tableRtl,
-                pinnedRow = pinnedRow,
-                onUnpinRow = { pinnedRow = null },
-                onHeaderClick = { column ->
-                    if (sortColumn == column) {
-                        sortAscending = !sortAscending
-                    } else {
-                        sortColumn = column
-                        sortAscending = true
-                    }
-                },
-                onStatsClick = { column ->
-                    statsColumn = if (statsColumn == column) -1 else column
-                },
-                onCellClick = { rowIndex, column ->
-                    cellPreview = rowIndex to column
-                },
-                onRowLongPress = { rowIndex -> recordIndex = rowIndex },
-                fullHeight = fullHeight,
-                modifier = if (fullHeight) Modifier.weight(1f) else Modifier
-            )
-            Spacer(Modifier.height(14.dp))
-            if (query.isNotBlank() || quickValue != null) {
-                FilterChip(
-                    selected = exportFiltered,
-                    onClick = { exportFiltered = !exportFiltered },
-                    label = { Text(stringResource(R.string.export_filtered)) }
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onCopyTable(TableExportFormat.TEXT, exportRows) }
-                ) { Text(stringResource(R.string.copy_text_table)) }
-                OutlinedButton(
-                    onClick = { onCopyTable(TableExportFormat.MARKDOWN, exportRows) }
-                ) { Text(stringResource(R.string.copy_markdown)) }
-                OutlinedButton(
-                    onClick = { onCopyTable(TableExportFormat.CSV, exportRows) }
-                ) { Text(stringResource(R.string.copy_csv)) }
-                OutlinedButton(
-                    onClick = { onCopyTable(TableExportFormat.TSV, exportRows) }
-                ) { Text(stringResource(R.string.copy_tsv)) }
-                Button(onClick = { onShareTable(exportRows) }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_share),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+
+                if (processing && rows.size > 2000) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.share_table))
+                    Spacer(Modifier.height(6.dp))
                 }
-                OutlinedButton(
-                    onClick = {
-                        val base = title.substringBeforeLast('.')
-                            .ifBlank { "waraq-table" }
-                        saveCsvLauncher.launch("$base.csv")
+
+                stats?.let { columnStats ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = 12.dp, vertical = 6.dp
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.table_stats_full,
+                                    TableGridLogic.formatNumber(columnStats.min),
+                                    TableGridLogic.formatNumber(columnStats.max),
+                                    TableGridLogic.formatNumber(columnStats.sum),
+                                    TableGridLogic.formatNumber(columnStats.average),
+                                    columnStats.count
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            if (query.isNotBlank() || quickValue != null) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.table_stats_filtered,
+                                        visibleBody.size,
+                                        (rows.size - 1).coerceAtLeast(0)
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSecondaryContainer
+                                )
+                            }
+                        }
                     }
-                ) { Text(stringResource(R.string.export_csv_file)) }
+                    Spacer(Modifier.height(6.dp))
+                }
+
+                if (isEmptySheet) {
+                    // Calm empty-sheet card; search/filter/export are
+                    // hidden above, the sheet bar below stays so the
+                    // reader can switch to a sheet with data (v5.1).
+                    Box(
+                        modifier = if (fullHeight) {
+                            Modifier.weight(1f).fillMaxWidth()
+                        } else {
+                            Modifier.fillMaxWidth().height(180.dp)
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.empty_sheet_title),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = stringResource(R.string.empty_sheet_body),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    TableGrid(
+                        header = header,
+                        body = visibleIndexed,
+                        numericColumns = numericColumns,
+                        sortColumn = sortColumn,
+                        sortAscending = sortAscending,
+                        pinFirstColumn = pinFirstColumn,
+                        tableRtl = tableRtl,
+                        pinnedRow = pinnedRow,
+                        onUnpinRow = { pinnedRow = null },
+                        onHeaderClick = { column ->
+                            if (sortColumn == column) {
+                                sortAscending = !sortAscending
+                            } else {
+                                sortColumn = column
+                                sortAscending = true
+                            }
+                        },
+                        onStatsClick = { column ->
+                            statsColumn = if (statsColumn == column) -1 else column
+                        },
+                        onCellClick = { rowIndex, column ->
+                            cellPreview = rowIndex to column
+                        },
+                        onRowLongPress = { rowIndex -> recordIndex = rowIndex },
+                        fullHeight = fullHeight,
+                        modifier = if (fullHeight) Modifier.weight(1f) else Modifier
+                    )
+                }
+
+                // Slim 40dp sheet bar pinned at the bottom (v5.1).
+                if (sheets.size > 1) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        lazyItems(sheets.size) { index ->
+                            FilterChip(
+                                selected = index == sheetIndex,
+                                onClick = { sheetIndex = index },
+                                label = {
+                                    Text(
+                                        Bidi.isolate(sheets[index].name),
+                                        maxLines = 1
+                                    )
+                                },
+                                modifier = Modifier.height(32.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
-    }
+
+        if (showFilterSheet && !isEmptySheet) {
+            ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.table_filter) +
+                            if (activeFilters > 0) {
+                                " · " + stringResource(
+                                    R.string.table_active_filters, activeFilters
+                                )
+                            } else {
+                                ""
+                            },
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    quickFilter?.let { (_, values) ->
+                        Text(
+                            text = stringResource(R.string.quick_filter),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            values.forEach { value ->
+                                FilterChip(
+                                    selected = quickValue == value,
+                                    onClick = {
+                                        quickValue =
+                                            if (quickValue == value) null else value
+                                    },
+                                    label = { Text(Bidi.isolate(value)) }
+                                )
+                            }
+                        }
+                    }
+                    if (query.isNotBlank() || quickValue != null) {
+                        FilterChip(
+                            selected = exportFiltered,
+                            onClick = { exportFiltered = !exportFiltered },
+                            label = { Text(stringResource(R.string.export_filtered)) }
+                        )
+                        OutlinedButton(onClick = {
+                            query = ""
+                            quickValue = null
+                        }) { Text(stringResource(R.string.clear_filter)) }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
+
+        if (showExportSheet && !isEmptySheet) {
+            ModalBottomSheet(onDismissRequest = { showExportSheet = false }) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.table_export_share),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showExportSheet = false
+                            onCopyTable(TableExportFormat.TEXT, exportRows)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.copy_text_table)) }
+                    OutlinedButton(
+                        onClick = {
+                            showExportSheet = false
+                            onCopyTable(TableExportFormat.CSV, exportRows)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.copy_csv)) }
+                    OutlinedButton(
+                        onClick = {
+                            showExportSheet = false
+                            onCopyTable(TableExportFormat.TSV, exportRows)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.copy_tsv)) }
+                    OutlinedButton(
+                        onClick = {
+                            showExportSheet = false
+                            onCopyTable(TableExportFormat.MARKDOWN, exportRows)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.copy_markdown)) }
+                    OutlinedButton(
+                        onClick = {
+                            showExportSheet = false
+                            val base = title.substringBeforeLast('.')
+                                .ifBlank { "waraq-table" }
+                            saveCsvLauncher.launch("$base.csv")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.export_csv_file)) }
+                    Button(
+                        onClick = {
+                            showExportSheet = false
+                            onShareTable(exportRows)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.share_table))
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
 
     cellPreview?.let { (rowIndex, column) ->
         val row = visibleBody.getOrNull(rowIndex)
@@ -929,7 +1134,7 @@ private fun HeaderCell(
                     MaterialTheme.colorScheme.outline
                 }
             )
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -981,7 +1186,7 @@ private fun GridCell(
                 }
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Text(
             text = text,

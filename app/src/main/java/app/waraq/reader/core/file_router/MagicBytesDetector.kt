@@ -49,8 +49,15 @@ object MagicBytesDetector {
                 Detection(DocKind.HTML, ContainerKind.HTML, "<!DOC/<html")
             else -> {
                 val byName = FileRouter.kindFor(name, mimeType)
+                val delimited = if (byName == DocKind.UNKNOWN) {
+                    sniffDelimited(bytes, mimeType)
+                } else {
+                    null
+                }
                 if (byName != DocKind.UNKNOWN) {
                     Detection(byName, ContainerKind.TEXT, "extension/mime")
+                } else if (delimited != null) {
+                    Detection(delimited, ContainerKind.TEXT, "delimited-content")
                 } else if (looksLikeText(bytes)) {
                     Detection(DocKind.TEXT, ContainerKind.TEXT, "plain-text")
                 } else {
@@ -116,6 +123,39 @@ object MagicBytesDetector {
             .lowercase()
         return sample.startsWith("<!doctype html") || sample.startsWith("<html") ||
             sample.startsWith("<head") || sample.startsWith("<body")
+    }
+
+    /**
+     * CSV/TSV content sniff (v5.1): a file that arrives as
+     * application/octet-stream with no usable name is still routed to
+     * the table viewer when at least two lines share the same delimiter
+     * count (tabs win over commas). Plain prose with a stray comma in
+     * one line never matches.
+     */
+    private fun sniffDelimited(bytes: ByteArray, mimeType: String?): DocKind? {
+        val mime = mimeType?.lowercase()?.substringBefore(';')?.trim()
+        if (mime != null && mime != "application/octet-stream" &&
+            mime != "text/plain" && mime != "binary/octet-stream"
+        ) {
+            return null
+        }
+        if (!looksLikeText(bytes)) return null
+        val sample = String(bytes.take(8192).toByteArray(), Charsets.UTF_8)
+        val lines = sample.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .take(8)
+        if (lines.size < 2) return null
+        fun consistent(delimiter: Char): Boolean {
+            val counts = lines.map { line -> line.count { it == delimiter } }
+            return counts.all { it >= 1 } &&
+                counts.max() - counts.min() <= 1 &&
+                (counts.first() >= 2 ||
+                    (lines.size >= 3 && counts.distinct().size == 1))
+        }
+        return when {
+            consistent('\t') -> DocKind.TSV
+            consistent(',') -> DocKind.CSV
+            else -> null
+        }
     }
 
     private fun looksLikeText(bytes: ByteArray): Boolean {

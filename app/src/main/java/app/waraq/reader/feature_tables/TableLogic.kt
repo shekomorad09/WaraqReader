@@ -304,6 +304,53 @@ object TableGridLogic {
         }.toSet()
     }
 
+    private val ID_HEADER = Regex(
+        "(?i)(^|[^a-z])(id|identifier|code|serial)([^a-z]|$)|المعرّف|المعرف|الكود|الرقم التسلسلي"
+    )
+    private val BOOLEAN_VALUES = setOf(
+        "نعم", "لا", "true", "false", "yes", "no"
+    )
+
+    /**
+     * Columns where a Sigma sum is actually meaningful (v5.1): numeric
+     * columns minus date columns, identifier/ID columns, boolean 0/1
+     * or نعم/لا columns, and percent columns. The M30s stress test
+     * showed Σ offered on dates, IDs and 0/1 flags where a sum is
+     * nonsense.
+     */
+    fun summableColumns(rows: List<List<String>>): Set<Int> {
+        if (rows.size <= 1) return emptySet()
+        val header = rows.first()
+        return numericColumns(rows).filter { column ->
+            val title = header.getOrElse(column) { "" }.trim()
+            if (ID_HEADER.containsMatchIn(title)) return@filter false
+            val values = rows.drop(1)
+                .map { it.getOrElse(column) { "" }.trim() }
+                .filter { it.isNotEmpty() }
+            when {
+                values.isEmpty() -> false
+                // Date column (ISO dates from the XLSX formatter).
+                values.all { parseDateKey(it) != null } -> false
+                // Boolean 0/1 flag column.
+                values.all { it == "0" || it == "1" } -> false
+                // Percent column: summing percents misleads.
+                values.all { it.endsWith("%") } -> false
+                else -> true
+            }
+        }.toSet()
+    }
+
+    /** True when a sheet has no displayable rows at all (v5.1). */
+    fun isEmptySheet(rows: List<List<String>>): Boolean =
+        rows.isEmpty() || rows.all { row -> row.all { it.isBlank() } }
+
+    /** True when [values] look like a boolean column (نعم/لا, TRUE/FALSE). */
+    fun isBooleanColumn(values: List<String>): Boolean {
+        val present = values.map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+        return present.isNotEmpty() && present.all { it in BOOLEAN_VALUES }
+    }
+
     /**
      * Quick-filter candidates: the first text column holding 2..12
      * distinct repeated values, or null. Returns column to values.

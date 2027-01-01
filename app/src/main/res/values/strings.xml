@@ -222,4 +222,27 @@
     <string name="cache_clear_body">Only the local mirror copies inside the app will be deleted. Your original files will not be affected.</string>
     <string name="cache_cleared">Freed %1$s</string>
     <string name="library_no_matches">No files match your search.</string>
+    <string name="open_in_full_table">Open in full table viewer</string>
+    <string name="embedded_image">Embedded image</string>
+    <string name="image_unavailable">This image format cannot be shown</string>
+    <string name="empty_sheet_title">This sheet is empty</string>
+    <string name="empty_sheet_body">No rows in this sheet. Pick another sheet below.</string>
+    <string name="table_filter">Filter</string>
+    <string name="table_export_share">Export / share</string>
+    <string name="table_active_filters">%1$d active</string>
+    <string name="sort_by">Sort</string>
+    <string name="diag_title">Diagnostic log</string>
+    <string name="diag_hint">Metadata only (name, type, size, parser, duration) — never document content. Stored on this device only.</string>
+    <string name="diag_filter_all">All</string>
+    <string name="diag_filter_warnings">Warnings</string>
+    <string name="diag_filter_errors">Errors</string>
+    <string name="diag_copy">Copy</string>
+    <string name="diag_share">Share</string>
+    <string name="diag_save_txt">Save .txt</string>
+    <string name="diag_clear">Clear log</string>
+    <string name="diag_clear_title">Clear the diagnostic log?</string>
+    <string name="diag_clear_body">All recorded diagnostic lines on this device will be deleted.</string>
+    <string name="diag_empty">No diagnostic lines yet. Open a file and come back.</string>
+    <string name="diag_open">Open diagnostic log</string>
+    <string name="rotate_short">Rotate</string>
 </resources>

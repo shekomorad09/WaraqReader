@@ -11,19 +11,60 @@ import app.waraq.reader.feature_tables.SheetData
  * This mirrors how large document engines separate binary parsing from
  * rendering, which keeps the reader light and consistent.
  */
+/** One formatted run inside a paragraph (DOCX w:b / w:i / w:u, v5.1). */
+data class TextSpan(
+    val text: String,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false
+)
+
+/**
+ * An embedded raster image (DOCX word/media, PPTX ppt/media, v5.1).
+ * Bytes stay encoded; the UI decodes with a 1280px width cap so a huge
+ * embedded photo never spikes memory on the Galaxy M30s.
+ */
+class IrImage(val bytes: ByteArray, val alt: String = "") {
+    override fun equals(other: Any?): Boolean =
+        other is IrImage && alt == other.alt && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int = 31 * bytes.contentHashCode() + alt.hashCode()
+
+    override fun toString(): String = "IrImage(${bytes.size} bytes, alt=$alt)"
+}
+
 sealed interface IrBlock {
-    data class Paragraph(val text: String, val headingLevel: Int = 0) : IrBlock
+    data class Paragraph(
+        val text: String,
+        val headingLevel: Int = 0,
+        /** Formatted runs; empty means plain [text] (v5.1). */
+        val spans: List<TextSpan> = emptyList()
+    ) : IrBlock
+
     data class ListBlock(val items: List<String>, val ordered: Boolean = false) : IrBlock
+
     data class TableBlock(
         val rows: List<List<String>>,
         /** All worksheets with real names (XLSX); empty for single tables. */
         val sheets: List<SheetData> = emptyList()
     ) : IrBlock
+
+    /** Embedded image inside a document flow (v5.1). */
+    data class ImageBlock(val image: IrImage) : IrBlock
+
     data class SlideBlock(
         val title: String,
         val bullets: List<String>,
-        val notes: String = ""
-    ) : IrBlock
+        val notes: String = "",
+        /** Nesting level per bullet (a:pPr lvl), parallel to [bullets]. */
+        val bulletLevels: List<Int> = emptyList(),
+        /** Structured tables found on the slide (a:tbl), v5.1. */
+        val tables: List<List<List<String>>> = emptyList(),
+        /** Embedded slide images (ppt/media), v5.1. */
+        val images: List<IrImage> = emptyList()
+    ) : IrBlock {
+        fun levelOf(index: Int): Int = bulletLevels.getOrElse(index) { 0 }
+    }
 }
 
 /** Metadata carried with every parsed document. */
@@ -67,9 +108,14 @@ data class DocumentIR(
             is IrBlock.Paragraph -> block.text
             is IrBlock.ListBlock -> block.items.joinToString("\n") { "• $it" }
             is IrBlock.TableBlock -> block.rows.joinToString("\n") { it.joinToString(" | ") }
+            is IrBlock.ImageBlock -> block.image.alt
             is IrBlock.SlideBlock -> buildString {
                 if (block.title.isNotBlank()) append(block.title).append('\n')
                 append(block.bullets.joinToString("\n"))
+                block.tables.forEach { table ->
+                    if (isNotEmpty()) append('\n')
+                    append(table.joinToString("\n") { it.joinToString(" | ") })
+                }
             }
         }
     }.trim()

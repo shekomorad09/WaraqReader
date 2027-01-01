@@ -13,8 +13,8 @@ android {
         applicationId = "app.waraq.reader"
         minSdk = 28
         targetSdk = 34
-        versionCode = 8
-        versionName = "5.0"
+        versionCode = 9
+        versionName = "5.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
