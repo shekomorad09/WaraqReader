@@ -250,7 +250,26 @@ fun WaraqApp(
                         )
                     )
                 }
-                if (kind == DocKind.PDF) {
+                if (bytes.isEmpty()) {
+                    // v5.1.1: a 0-byte file (incl. an empty .pdf) goes
+                    // straight to the empty diagnostic — never routed
+                    // to the PDF reader to spin forever.
+                    WaraqDiag.warn(
+                        "pdf",
+                        "empty name=${pending.name} size=0 " +
+                            "reason=ZERO_BYTES kind=$kind"
+                    )
+                    OpenDocument.Failed(
+                        FileDiagnostic(
+                            title = pending.name,
+                            detectedKind = kind,
+                            container = detection.container,
+                            evidence = detection.evidence,
+                            sizeBytes = 0,
+                            reason = DiagnosticReason.EMPTY
+                        )
+                    )
+                } else if (kind == DocKind.PDF) {
                     // PDF opens from the mirror file when we have one, so
                     // a dead grant can never break page rendering.
                     val pdfUri = when {

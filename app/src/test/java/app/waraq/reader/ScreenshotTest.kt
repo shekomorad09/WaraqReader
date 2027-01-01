@@ -52,6 +52,9 @@ import app.waraq.reader.feature_presentations.PresentationsScreen
 import app.waraq.reader.feature_presentations.SlideStage
 import app.waraq.reader.feature_reader.DiagnosticScreen
 import app.waraq.reader.feature_reader.PdfReaderScreen
+import app.waraq.reader.feature_reader.PdfEmptyErrorScreen
+import app.waraq.reader.feature_reader.PdfEmptyReason
+import app.waraq.reader.feature_reader.PdfLoadState
 import app.waraq.reader.feature_reader.ReaderContent
 import app.waraq.reader.feature_reader.ReaderScreen
 import app.waraq.reader.feature_tables.SheetData
@@ -1099,6 +1102,18 @@ class ScreenshotTest {
         )
         capture("settings_diag_logs_ar") {
             DiagLogsScreen(onBack = {}, previewEntries = entries)
+        }
+    }
+
+    @Test
+    fun pdf_empty_error_ar() {
+        capture("pdf_empty_error_ar") {
+            PdfEmptyErrorScreen(
+                state = PdfLoadState.Empty(PdfEmptyReason.ZERO_BYTES),
+                title = "empty_report.pdf",
+                onBack = {},
+                onShowDiagLogs = {}
+            )
         }
     }
 }

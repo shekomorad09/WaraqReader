@@ -245,4 +245,10 @@
     <string name="diag_empty">No diagnostic lines yet. Open a file and come back.</string>
     <string name="diag_open">Open diagnostic log</string>
     <string name="rotate_short">Rotate</string>
+    <string name="pdf_empty_title">This PDF is empty</string>
+    <string name="pdf_empty_zero_bytes">The file is 0 bytes, so there is nothing to read. It may not have finished downloading or copying.</string>
+    <string name="pdf_empty_zero_pages">The file contains no pages, so there is nothing to read.</string>
+    <string name="pdf_error_title">This PDF could not be opened</string>
+    <string name="pdf_error_message">The file looks damaged or password-protected. Waraq reads only unprotected, intact PDFs. The diagnostic log holds the exact reason.</string>
+    <string name="pdf_show_diag_logs">View diagnostic log</string>
 </resources>

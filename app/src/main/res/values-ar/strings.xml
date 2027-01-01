@@ -245,4 +245,10 @@
     <string name="diag_empty">لا سطور تشخيص بعد. افتح ملفاً ثم عد إلى هنا.</string>
     <string name="diag_open">فتح سجل التشخيص</string>
     <string name="rotate_short">تدوير</string>
+    <string name="pdf_empty_title">ملف PDF هذا فارغ</string>
+    <string name="pdf_empty_zero_bytes">حجم الملف صفر بايت، فلا يوجد ما يُقرأ. ربما لم يكتمل تحميله أو نسخه.</string>
+    <string name="pdf_empty_zero_pages">الملف لا يحتوي أي صفحة، فلا يوجد ما يُقرأ.</string>
+    <string name="pdf_error_title">تعذّر فتح ملف PDF هذا</string>
+    <string name="pdf_error_message">يبدو الملف تالفاً أو محمياً بكلمة مرور. «ورق» يقرأ ملفات PDF السليمة غير المحمية فقط، وسجل التشخيص يحمل السبب الدقيق.</string>
+    <string name="pdf_show_diag_logs">عرض سجل التشخيص</string>
 </resources>

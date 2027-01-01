@@ -172,22 +172,42 @@ fun PdfReaderScreen(
     var pageEnteredAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var pace by remember { mutableStateOf<ReadingPaceLogic.Pace?>(null) }
 
-    val sessionState = produceState<PdfSession?>(initialValue = null, uri) {
+    // v5.1.1: explicit load state — an empty/corrupt PDF must land in
+    // Empty/Error with a logged reason, never spin forever on a null.
+    val loadState = produceState<PdfLoadState<PdfSession>>(
+        initialValue = PdfLoadState.Loading, uri
+    ) {
         if (previewBitmap != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: return@runCatching null
-                PdfSession(descriptor, PdfRenderer(descriptor))
-            }.getOrNull()
+            PdfLoader.load(title, WaraqDiag.logger) {
+                val descriptor = context.contentResolver
+                    .openFileDescriptor(uri, "r") ?: return@load null
+                PdfOpenAttempt(
+                    sizeBytes = descriptor.statSize,
+                    createSession = {
+                        PdfSession(descriptor, PdfRenderer(descriptor))
+                    },
+                    pageCountOf = { it.renderer.pageCount },
+                    closeSession = { it.close() },
+                    closeDescriptor = { descriptor.close() }
+                )
+            }
         }
     }
-    val session = sessionState.value
+    val session = (loadState.value as? PdfLoadState.Ready)?.session
     DisposableEffect(session) { onDispose { session?.close() } }
+    var showDiagLogs by remember { mutableStateOf(false) }
+    if (showDiagLogs) {
+        app.waraq.reader.DiagLogsScreen(
+            onBack = { showDiagLogs = false },
+            modifier = modifier
+        )
+        return
+    }
 
     val pageCount = when {
         previewBitmap != null -> previewPageCount.coerceAtLeast(1)
-        else -> session?.renderer?.pageCount ?: 0
+        else -> (loadState.value as? PdfLoadState.Ready)?.pageCount ?: 0
     }
     val pagerState = rememberPagerState(
         initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
@@ -222,7 +242,18 @@ fun PdfReaderScreen(
     }
 
     Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (pageCount == 0) {
+        if (previewBitmap == null &&
+            (loadState.value is PdfLoadState.Empty ||
+                loadState.value is PdfLoadState.Error)
+        ) {
+            PdfEmptyErrorScreen(
+                state = loadState.value,
+                title = title,
+                onBack = onBack,
+                onShowDiagLogs = { showDiagLogs = true }
+            )
+        } else if (pageCount == 0) {
+            // Loading only: Empty/Error returned above, Ready has pages.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -279,7 +310,7 @@ fun PdfReaderScreen(
         }
 
         AnimatedVisibility(
-            visible = !immersive,
+            visible = !immersive && pageCount > 0,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter)
@@ -397,7 +428,7 @@ fun PdfReaderScreen(
         }
 
         AnimatedVisibility(
-            visible = !immersive,
+            visible = !immersive && pageCount > 0,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -426,7 +457,7 @@ fun PdfReaderScreen(
         // immersive mode (it used to float over the text), is slimmer,
         // and sits directly above the floating toolbar.
         AnimatedVisibility(
-            visible = !immersive &&
+            visible = !immersive && pageCount > 0 &&
                 PdfPagerArbitration.isZoomed(currentScale) && !cropMode &&
                 !showFilmstrip,
             enter = fadeIn() + slideInVertically { it / 2 },

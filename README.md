@@ -1,6 +1,6 @@
 # ورق — WaraqReader
 
-![v5.1](https://img.shields.io/badge/version-v5.1-0D8A6F)
+![v5.1](https://img.shields.io/badge/version-v5.1.1-0D8A6F)
 ![minSdk 28](https://img.shields.io/badge/minSdk-28-1E2829)
 ![0 Permissions](https://img.shields.io/badge/permissions-0-D4A843)
 ![100% Offline](https://img.shields.io/badge/offline-100%25-0D8A6F)
