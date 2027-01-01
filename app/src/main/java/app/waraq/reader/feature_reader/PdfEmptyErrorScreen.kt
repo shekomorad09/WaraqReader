@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
+import app.waraq.reader.core.i18n.Bidi
 
 /**
  * Terminal PDF state screen (v5.1.1): shown instead of an endless
@@ -57,7 +58,7 @@ fun PdfEmptyErrorScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "⁦$title⁩",
+            text = Bidi.isolate(title),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center
