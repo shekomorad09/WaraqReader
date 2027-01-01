@@ -233,7 +233,7 @@ fun LibraryScreen(
                                     )
                                 },
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surface,
+                                trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.25f),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(2.dp)
@@ -272,6 +272,8 @@ fun LibraryScreen(
                         OutlinedButton(
                             onClick = { sortMenuOpen = true },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = androidx.compose.foundation.layout
+                                .PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
                             Text(
@@ -358,13 +360,6 @@ fun LibraryScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.open_file))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.open_file_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
             item {

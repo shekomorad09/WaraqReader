@@ -365,7 +365,7 @@ private fun IrBlockView(
                 block.items.forEachIndexed { index, item ->
                     Row {
                         Text(
-                            text = if (block.ordered) "${index + 1}.  " else "•  ",
+                            text = if (block.ordered) Bidi.isolate("${index + 1}.") + "  " else "•  ",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -472,6 +472,10 @@ fun EmbeddedTable(rows: List<List<String>>, modifier: Modifier = Modifier) {
         shadowElevation = 1.dp,
         modifier = modifier.fillMaxWidth()
     ) {
+      androidx.compose.foundation.layout.BoxWithConstraints {
+        // Cells share the available width (min 84dp, then scroll) so a
+        // 4-column slide table never loses its last column (v5.1).
+        val cellWidth = maxOf(84.dp, maxWidth / width)
         Column(
             modifier = Modifier.horizontalScroll(rememberHorizontalScrollState())
         ) {
@@ -497,13 +501,14 @@ fun EmbeddedTable(rows: List<List<String>>, modifier: Modifier = Modifier) {
                             },
                             maxLines = 3,
                             modifier = Modifier
-                                .width(118.dp)
+                                .width(cellWidth)
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         )
                     }
                 }
             }
         }
+      }
     }
 }
 
@@ -675,8 +680,9 @@ private fun reasonLabelRes(reason: DiagnosticReason): Int = when (reason) {
 fun formatSize(bytes: Long): String {
     val raw = when {
         bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-        else -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
+        bytes < 1024 * 1024 ->
+            "%.1f KB".format(java.util.Locale.US, bytes / 1024.0)
+        else -> "%.2f MB".format(java.util.Locale.US, bytes / (1024.0 * 1024.0))
     }
     // LTR isolate so the unit never flips to the front in Arabic text.
     return "\u2066$raw\u2069"

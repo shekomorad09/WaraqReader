@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -466,7 +467,7 @@ private fun SlidesFullscreenStage(
                             tint = WaraqColors.WarmIvory
                         )
                     }
-                    IconButton(
+                    TextButton(
                         onClick = {
                             scope.launch {
                                 pagerState.animateScrollToPage(
@@ -478,6 +479,7 @@ private fun SlidesFullscreenStage(
                     ) {
                         Text(
                             text = stringResource(R.string.previous_slide),
+                            maxLines = 1,
                             color = if (index > 0) {
                                 WaraqColors.AntiqueGold
                             } else {
@@ -492,7 +494,7 @@ private fun SlidesFullscreenStage(
                         style = MaterialTheme.typography.titleMedium,
                         color = WaraqColors.WarmIvory
                     )
-                    IconButton(onClick = {
+                    TextButton(onClick = {
                         landscape = !landscape
                         activity?.requestedOrientation = if (landscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -510,6 +512,7 @@ private fun SlidesFullscreenStage(
                             )
                             Text(
                                 text = stringResource(R.string.rotate_short),
+                                maxLines = 1,
                                 color = WaraqColors.AntiqueGold,
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -524,7 +527,7 @@ private fun SlidesFullscreenStage(
                             tint = WaraqColors.WarmIvory
                         )
                     }
-                    IconButton(
+                    TextButton(
                         onClick = {
                             scope.launch {
                                 pagerState.animateScrollToPage(
@@ -536,6 +539,7 @@ private fun SlidesFullscreenStage(
                     ) {
                         Text(
                             text = stringResource(R.string.next_slide),
+                            maxLines = 1,
                             color = WaraqColors.AntiqueGold
                         )
                     }

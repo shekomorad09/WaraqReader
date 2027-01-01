@@ -28,6 +28,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,8 +135,10 @@ fun DiagLogsScreen(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                onClick = {
                 val clipboard = context.getSystemService(
                     Context.CLIPBOARD_SERVICE
                 ) as ClipboardManager
@@ -144,16 +149,19 @@ fun DiagLogsScreen(
                 )
                 Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT)
                     .show()
-            }) { Text(stringResource(R.string.diag_copy)) }
-            OutlinedButton(onClick = { shareDiagLog(context, exportText()) }) {
-                Text(stringResource(R.string.diag_share))
-            }
-            OutlinedButton(onClick = { saveLauncher.launch("waraq-diag.txt") }) {
-                Text(stringResource(R.string.diag_save_txt))
-            }
-            OutlinedButton(onClick = { confirmClear = true }) {
-                Text(stringResource(R.string.diag_clear))
-            }
+            }) { Text(stringResource(R.string.diag_copy), maxLines = 1) }
+            OutlinedButton(
+                onClick = { shareDiagLog(context, exportText()) },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.diag_share), maxLines = 1) }
+            OutlinedButton(
+                onClick = { saveLauncher.launch("waraq-diag.txt") },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.diag_save_txt), maxLines = 1) }
+            OutlinedButton(
+                onClick = { confirmClear = true },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.diag_clear), maxLines = 1) }
         }
         Spacer(Modifier.height(10.dp))
         if (visible.isEmpty()) {
@@ -169,6 +177,9 @@ fun DiagLogsScreen(
                 )
             }
         } else {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Ltr
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -198,6 +209,7 @@ fun DiagLogsScreen(
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
+            }
         }
     }
 
@@ -211,7 +223,7 @@ fun DiagLogsScreen(
                     logger.clear()
                     refresh++
                     confirmClear = false
-                }) { Text(stringResource(R.string.diag_clear)) }
+                }) { Text(stringResource(R.string.diag_clear), maxLines = 1) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { confirmClear = false }) {

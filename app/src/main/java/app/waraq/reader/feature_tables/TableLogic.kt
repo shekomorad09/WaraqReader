@@ -211,7 +211,7 @@ object TableGridLogic {
             val longest = sample.maxOfOrNull {
                 it.getOrElse(column) { "" }.length
             } ?: 0
-            (longest * 9 + 28).coerceIn(76, 220)
+            (longest * 7 + 24).coerceIn(64, 200)
         }
     }
 

@@ -899,15 +899,15 @@ class ScreenshotTest {
                 blocks = listOf(
                     IrBlock.Paragraph("تقرير المبيعات الشهري", headingLevel = 1),
                     IrBlock.Paragraph(
-                        "فقرة فيها غامق ومائل ومسطّر داخل النص نفسه",
+                        "فقرة فيها غامق Bold ومائل Italic ومسطّر داخل النص",
                         spans = listOf(
                             TextSpan("فقرة فيها "),
-                            TextSpan("غامق", bold = true),
+                            TextSpan("غامق Bold", bold = true),
                             TextSpan(" و"),
-                            TextSpan("مائل", italic = true),
+                            TextSpan("مائل Italic", italic = true),
                             TextSpan(" و"),
                             TextSpan("مسطّر", underline = true),
-                            TextSpan(" داخل النص نفسه")
+                            TextSpan(" داخل النص")
                         )
                     ),
                     IrBlock.ListBlock(listOf("نقطة أولى", "نقطة ثانية")),
@@ -1003,7 +1003,7 @@ class ScreenshotTest {
     @Test
     fun tablesMaximizedAr() {
         val header = listOf("ID", "التاريخ", "نشط", "النسبة", "المبلغ")
-        val body = (1..20).map { index ->
+        val body = (1..24).map { index ->
             listOf(
                 index.toString(),
                 "2026-0${(index % 9) + 1}-15",

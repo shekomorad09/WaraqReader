@@ -209,11 +209,11 @@ class TableGridLogicTest {
     fun columnWidthsAutoFitAndClamp() {
         val widths = TableGridLogic.columnWidthsDp(rows)
         assertEquals(3, widths.size)
-        assertTrue(widths.all { it in 76..220 })
+        assertTrue(widths.all { it in 64..200 })
         val wide = TableGridLogic.columnWidthsDp(
             listOf(listOf("x".repeat(100)), listOf("y"))
         )
-        assertEquals(220, wide[0])
+        assertEquals(200, wide[0])
     }
 
     @Test

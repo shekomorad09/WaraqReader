@@ -238,7 +238,7 @@
     <string name="diag_filter_errors">أخطاء</string>
     <string name="diag_copy">نسخ</string>
     <string name="diag_share">مشاركة</string>
-    <string name="diag_save_txt">حفظ .txt</string>
+    <string name="diag_save_txt">حفظ &#x2066;.txt&#x2069;</string>
     <string name="diag_clear">مسح السجل</string>
     <string name="diag_clear_title">مسح سجل التشخيص؟</string>
     <string name="diag_clear_body">ستُحذف كل سطور التشخيص المسجلة على هذا الجهاز.</string>
