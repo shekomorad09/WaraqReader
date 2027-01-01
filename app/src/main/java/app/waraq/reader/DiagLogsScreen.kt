@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -138,6 +139,7 @@ fun DiagLogsScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                 onClick = {
                 val clipboard = context.getSystemService(
                     Context.CLIPBOARD_SERVICE
@@ -152,15 +154,18 @@ fun DiagLogsScreen(
             }) { Text(stringResource(R.string.diag_copy), maxLines = 1) }
             OutlinedButton(
                 onClick = { shareDiagLog(context, exportText()) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
             ) { Text(stringResource(R.string.diag_share), maxLines = 1) }
             OutlinedButton(
                 onClick = { saveLauncher.launch("waraq-diag.txt") },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
             ) { Text(stringResource(R.string.diag_save_txt), maxLines = 1) }
             OutlinedButton(
                 onClick = { confirmClear = true },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
             ) { Text(stringResource(R.string.diag_clear), maxLines = 1) }
         }
         Spacer(Modifier.height(10.dp))

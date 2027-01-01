@@ -454,9 +454,9 @@ private fun SlidesFullscreenStage(
                 shadowElevation = 8.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(onClick = { onDismiss(index) }) {
                         Icon(
@@ -475,7 +475,10 @@ private fun SlidesFullscreenStage(
                                 )
                             }
                         },
-                        enabled = index > 0
+                        enabled = index > 0,
+                        contentPadding = PaddingValues(
+                            horizontal = 8.dp, vertical = 8.dp
+                        )
                     ) {
                         Text(
                             text = stringResource(R.string.previous_slide),
@@ -494,7 +497,11 @@ private fun SlidesFullscreenStage(
                         style = MaterialTheme.typography.titleMedium,
                         color = WaraqColors.WarmIvory
                     )
-                    TextButton(onClick = {
+                    TextButton(
+                        contentPadding = PaddingValues(
+                            horizontal = 8.dp, vertical = 8.dp
+                        ),
+                        onClick = {
                         landscape = !landscape
                         activity?.requestedOrientation = if (landscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -535,7 +542,10 @@ private fun SlidesFullscreenStage(
                                 )
                             }
                         },
-                        enabled = index < slides.lastIndex
+                        enabled = index < slides.lastIndex,
+                        contentPadding = PaddingValues(
+                            horizontal = 8.dp, vertical = 8.dp
+                        )
                     ) {
                         Text(
                             text = stringResource(R.string.next_slide),
