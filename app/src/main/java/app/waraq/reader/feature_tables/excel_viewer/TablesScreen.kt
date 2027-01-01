@@ -625,7 +625,7 @@ fun TableResultCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        lazyItems(sheets.size) { index ->
+                        itemsIndexed(sheets) { index, _ ->
                             FilterChip(
                                 selected = index == sheetIndex,
                                 onClick = { sheetIndex = index },
