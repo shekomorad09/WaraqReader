@@ -508,6 +508,7 @@ private fun SlidesFullscreenDialog(
 }
 
 /** One fullscreen slide with pinch + double-tap (1x ↔ 2x) zoom. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ZoomableSlide(
     slide: IrBlock.SlideBlock,
