@@ -120,8 +120,12 @@ fun Context.takePersistableReadPermission(uri: Uri, grantFlags: Int = 0): Boolea
 }
 
 /** Read-only mirror copies under filesDir/recent_cache with LRU eviction. */
-class RecentCacheStore(context: Context) {
-    private val dir = File(context.filesDir, "recent_cache")
+class RecentCacheStore private constructor(private val dir: File) {
+
+    constructor(context: Context) : this(File(context.filesDir, "recent_cache"))
+
+    /** Test-only constructor over an explicit directory. */
+    internal constructor(dir: File, @Suppress("UNUSED_PARAMETER") testOnly: Boolean) : this(dir)
 
     fun mirrorFile(fileName: String): File = File(dir, fileName)
 
@@ -157,6 +161,34 @@ class RecentCacheStore(context: Context) {
         if (!file.isFile) return null
         touch(fileName)
         return file.readBytes()
+    }
+
+    /** Total bytes of mirror copies currently held (v5.0 cache card). */
+    fun totalSizeBytes(): Long =
+        dir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    /** Number of mirror copies currently held. */
+    fun fileCount(): Int =
+        dir.listFiles()?.count { it.isFile } ?: 0
+
+    /**
+     * Deletes every mirror copy inside recent_cache only and returns the
+     * freed bytes. The user's original files are never touched.
+     */
+    fun clearAll(): Long {
+        var freed = 0L
+        dir.listFiles()?.filter { it.isFile }?.forEach { file ->
+            val size = file.length()
+            if (file.delete()) freed += size
+        }
+        return freed
+    }
+
+    /** Deletes one mirror copy by name; true when a file was removed. */
+    fun deleteMirror(fileName: String?): Boolean {
+        if (fileName.isNullOrBlank()) return false
+        val file = mirrorFile(fileName)
+        return file.isFile && file.delete()
     }
 
     private fun evict(protectedName: String) {

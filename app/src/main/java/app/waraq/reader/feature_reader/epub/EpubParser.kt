@@ -24,6 +24,9 @@ object EpubParser {
         var title: String? = null
         val manifest = mutableMapOf<String, String>()
         val spine = mutableListOf<String>()
+        var navHref: String? = null
+        var ncxHref: String? = null
+        var spineTocId: String? = null
         val parser = OfficeXmlParsers.newParser(opf)
         var captureTitle = false
         var event = parser.eventType
@@ -34,8 +37,19 @@ object EpubParser {
                     "item" -> {
                         val id = parser.getAttributeValue(null, "id")
                         val href = parser.getAttributeValue(null, "href")
-                        if (id != null && href != null) manifest[id] = href
+                        if (id != null && href != null) {
+                            manifest[id] = href
+                            val properties =
+                                parser.getAttributeValue(null, "properties").orEmpty()
+                            if (properties.split(' ').contains("nav")) navHref = href
+                            if (parser.getAttributeValue(null, "media-type") ==
+                                "application/x-dtbncx+xml"
+                            ) {
+                                ncxHref = href
+                            }
+                        }
                     }
+                    "spine" -> spineTocId = parser.getAttributeValue(null, "toc")
                     "itemref" -> parser.getAttributeValue(null, "idref")?.let { spine += it }
                 }
                 XmlPullParser.TEXT -> if (captureTitle && title.isNullOrBlank()) {
@@ -52,6 +66,24 @@ object EpubParser {
             manifest.values.filter { it.endsWith(".xhtml") || it.endsWith(".html") || it.endsWith(".htm") }
         }
 
+        // Real chapter titles from the EPUB table of contents (v5.0):
+        // EPUB 3 nav.xhtml first, then EPUB 2 toc.ncx, keyed by the
+        // resolved href without any #fragment.
+        val tocTitles = mutableMapOf<String, String>()
+        navHref?.let { href ->
+            entries[resolve(baseDir, href)]?.let { navBytes ->
+                tocTitles.putAll(navTitles(navBytes, baseDir))
+            }
+        }
+        if (tocTitles.isEmpty()) {
+            val ncx = ncxHref ?: spineTocId?.let { manifest[it] }
+            ncx?.let { href ->
+                entries[resolve(baseDir, href)]?.let { ncxBytes ->
+                    tocTitles.putAll(ncxTitles(ncxBytes, baseDir))
+                }
+            }
+        }
+
         val chapters = hrefs.mapNotNull { href ->
             val path = resolve(baseDir, href)
             val chapterBytes = entries[path] ?: entries.entries
@@ -59,7 +91,14 @@ object EpubParser {
                 ?: return@mapNotNull null
             val text = runCatching { OfficeXmlParsers.textFromXhtml(chapterBytes) }
                 .getOrDefault("")
-            if (text.isBlank()) null else Chapter(title = chapterTitle(text), text = text)
+            if (text.isBlank()) {
+                null
+            } else {
+                Chapter(
+                    title = tocTitles[resolve(baseDir, href)] ?: chapterTitle(text),
+                    text = text
+                )
+            }
         }
         return Book(title?.takeIf { it.isNotBlank() }, chapters)
     }
@@ -88,6 +127,67 @@ object EpubParser {
             }
         }
         return parts.joinToString("/")
+    }
+
+    /** EPUB 3 nav.xhtml: <a href="...">Title</a> inside the toc nav. */
+    private fun navTitles(navBytes: ByteArray, baseDir: String): Map<String, String> {
+        val titles = mutableMapOf<String, String>()
+        val parser = OfficeXmlParsers.newParser(navBytes)
+        var currentHref: String? = null
+        val text = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> if (parser.name == "a") {
+                    currentHref = parser.getAttributeValue(null, "href")
+                    text.setLength(0)
+                }
+                XmlPullParser.TEXT -> if (currentHref != null) {
+                    text.append(parser.text.orEmpty())
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "a") {
+                    val href = currentHref
+                    val label = text.toString().trim()
+                    if (href != null && label.isNotBlank()) {
+                        titles.putIfAbsent(resolve(baseDir, href), label)
+                    }
+                    currentHref = null
+                }
+            }
+            event = parser.next()
+        }
+        return titles
+    }
+
+    /** EPUB 2 toc.ncx: navPoint/navLabel/text + content src. */
+    private fun ncxTitles(ncxBytes: ByteArray, baseDir: String): Map<String, String> {
+        val titles = mutableMapOf<String, String>()
+        val parser = OfficeXmlParsers.newParser(ncxBytes)
+        var inLabel = false
+        var label = ""
+        val text = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "navLabel" -> { inLabel = true; text.setLength(0) }
+                    "content" -> {
+                        val src = parser.getAttributeValue(null, "src")
+                        if (src != null && label.isNotBlank()) {
+                            titles.putIfAbsent(resolve(baseDir, src), label)
+                        }
+                        label = ""
+                    }
+                }
+                XmlPullParser.TEXT -> if (inLabel) text.append(parser.text.orEmpty())
+                XmlPullParser.END_TAG -> if (parser.name == "navLabel") {
+                    inLabel = false
+                    label = text.toString().trim()
+                }
+            }
+            event = parser.next()
+        }
+        return titles
     }
 
     private fun chapterTitle(text: String): String =

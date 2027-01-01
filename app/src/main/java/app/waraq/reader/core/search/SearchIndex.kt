@@ -63,14 +63,18 @@ class SearchIndex(context: Context) :
      * Prefix search over the index. User input is sanitized into quoted
      * FTS terms so punctuation can never break the query.
      */
-    fun search(query: String, limit: Int = 30): List<SearchHit> {
+    fun search(
+        query: String,
+        limit: Int = 30,
+        uriFilter: String? = null
+    ): List<SearchHit> {
         val match = ftsQuery(query) ?: return emptyList()
         val hits = mutableListOf<SearchHit>()
         readableDatabase.query(
             TABLE,
             arrayOf("uri", "title", "page", "snippet(doc_fts, '«', '»', '…', 3, 18)"),
-            "doc_fts MATCH ?",
-            arrayOf(match),
+            if (uriFilter == null) "doc_fts MATCH ?" else "doc_fts MATCH ? AND uri = ?",
+            if (uriFilter == null) arrayOf(match) else arrayOf(match, uriFilter),
             null,
             null,
             null,

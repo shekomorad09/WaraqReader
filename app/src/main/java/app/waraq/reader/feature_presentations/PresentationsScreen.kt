@@ -1,6 +1,19 @@
 package app.waraq.reader.feature_presentations
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +34,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -32,9 +50,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.waraq.reader.R
 import app.waraq.reader.core.document.IrBlock
+import app.waraq.reader.core.theme.WaraqColors
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.feature_library.EmptyShelf
 import app.waraq.reader.feature_library.RecentRow
@@ -98,11 +129,13 @@ fun PresentationsScreen(
     }
 }
 
+
 /**
- * Slide stage: horizontal 16:9 stage, thumbnail strip, and the four slide
- * actions (notes, quote text, full screen, share). Used by the reader when
- * the opened document is a presentation.
+ * Slide stage (v5.0): HorizontalPager of slides synced with the counter
+ * and thumbnail strip (RTL-aware), plus a real immersive fullscreen
+ * dialog. Used by the reader when the document is a presentation.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SlideStage(
     title: String,
@@ -110,25 +143,34 @@ fun SlideStage(
     onQuoteSlide: (IrBlock.SlideBlock, Int) -> Unit,
     onShareSlide: (IrBlock.SlideBlock, Int) -> Unit,
     modifier: Modifier = Modifier,
-    initialIndex: Int = 0
+    initialIndex: Int = 0,
+    previewFullscreen: Boolean = false
 ) {
-    var index by remember(title) { mutableIntStateOf(initialIndex) }
+    if (slides.isEmpty()) return
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, slides.lastIndex),
+        pageCount = { slides.size }
+    )
+    val index = pagerState.currentPage
+    val slide = slides[index]
     var showNotes by remember(title) { mutableStateOf(false) }
-    var fullscreen by remember(title) { mutableStateOf(false) }
-    val slide = slides.getOrNull(index) ?: return
+    var fullscreen by remember(title) { mutableStateOf(previewFullscreen) }
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SlideCard(
-            slide = slide,
-            modifier = if (fullscreen) {
-                Modifier.fillMaxWidth().aspectRatio(16f / 10f)
-            } else {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            }
-        )
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+            pageSpacing = 12.dp
+        ) { page ->
+            SlideCard(
+                slide = slides[page],
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -136,7 +178,11 @@ fun SlideStage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             OutlinedButton(
-                onClick = { if (index > 0) index-- },
+                onClick = {
+                    scope.launch {
+                        pagerState.animateScrollToPage((index - 1).coerceAtLeast(0))
+                    }
+                },
                 enabled = index > 0
             ) { Text(stringResource(R.string.previous_slide)) }
             Text(
@@ -144,12 +190,18 @@ fun SlideStage(
                 style = MaterialTheme.typography.titleMedium
             )
             OutlinedButton(
-                onClick = { if (index < slides.lastIndex) index++ },
+                onClick = {
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            (index + 1).coerceAtMost(slides.lastIndex)
+                        )
+                    }
+                },
                 enabled = index < slides.lastIndex
             ) { Text(stringResource(R.string.next_slide)) }
         }
 
-        // Thumbnail strip
+        // Thumbnail strip, synced both ways with the pager.
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
@@ -166,7 +218,9 @@ fun SlideStage(
                     shadowElevation = if (selected) 3.dp else 1.dp,
                     modifier = Modifier
                         .size(width = 118.dp, height = 72.dp)
-                        .clickable { index = thumbIndex }
+                        .clickable {
+                            scope.launch { pagerState.animateScrollToPage(thumbIndex) }
+                        }
                 ) {
                     Column(Modifier.padding(10.dp)) {
                         Text(
@@ -185,7 +239,9 @@ fun SlideStage(
             }
         }
 
-        // Slide actions: notes · quote text · full screen · share
+        // Slide actions: notes · quote text · full screen · share.
+        // Icons sit beside visible text inside merging buttons, so they
+        // are decorative for TalkBack (contentDescription = null).
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -217,7 +273,7 @@ fun SlideStage(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { fullscreen = !fullscreen },
+                onClick = { fullscreen = true },
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
@@ -226,12 +282,7 @@ fun SlideStage(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.size(4.dp))
-                Text(
-                    stringResource(
-                        if (fullscreen) R.string.exit_fullscreen else R.string.fullscreen
-                    ),
-                    maxLines = 1
-                )
+                Text(stringResource(R.string.fullscreen), maxLines = 1)
             }
             Button(onClick = { onShareSlide(slide, index) }, modifier = Modifier.weight(1f)) {
                 Icon(
@@ -266,6 +317,251 @@ fun SlideStage(
             }
         }
     }
+
+    if (fullscreen) {
+        SlidesFullscreenDialog(
+            slides = slides,
+            initialIndex = index,
+            onDismiss = { finalIndex ->
+                fullscreen = false
+                scope.launch { pagerState.scrollToPage(finalIndex) }
+            }
+        )
+    }
+}
+
+/**
+ * Real immersive fullscreen (v5.0): full-screen Dialog on Forest Slate,
+ * system bars hidden, HorizontalPager slides, pinch / double-tap zoom
+ * inside a slide (paging only at 1x), tap-toggled floating bar with
+ * exit, counter, optional rotation and speaker-notes bottom sheet.
+ * Closing restores the previous orientation and system bars.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun SlidesFullscreenDialog(
+    slides: List<IrBlock.SlideBlock>,
+    initialIndex: Int,
+    onDismiss: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, slides.lastIndex),
+        pageCount = { slides.size }
+    )
+    val index = pagerState.currentPage
+    var barVisible by remember { mutableStateOf(true) }
+    var showNotesSheet by remember { mutableStateOf(false) }
+    var landscape by remember { mutableStateOf(false) }
+    var slideZoomed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // Hide system bars while open; restore orientation + bars on close.
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val previousOrientation = activity?.requestedOrientation
+            ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (window != null) {
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+        onDispose {
+            if (window != null) {
+                WindowInsetsControllerCompat(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+            activity?.requestedOrientation = previousOrientation
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { onDismiss(index) },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WaraqColors.ForestSlate)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                pageSpacing = 16.dp,
+                contentPadding = PaddingValues(16.dp),
+                // Paging only at 1x; a zoomed slide pans inside itself.
+                userScrollEnabled = !slideZoomed
+            ) { page ->
+                ZoomableSlide(
+                    slide = slides[page],
+                    onTap = { barVisible = !barVisible },
+                    onZoomChanged = { zoomed -> slideZoomed = zoomed }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = barVisible,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = WaraqColors.NightCard,
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(onClick = { onDismiss(index) }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(
+                                    R.string.exit_fullscreen
+                                ),
+                                tint = WaraqColors.WarmIvory
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.slide_of, index + 1, slides.size
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = WaraqColors.WarmIvory
+                        )
+                        IconButton(onClick = {
+                            landscape = !landscape
+                            activity?.requestedOrientation = if (landscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                        }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_rotate),
+                                contentDescription = stringResource(
+                                    R.string.rotate_screen
+                                ),
+                                tint = WaraqColors.WarmIvory
+                            )
+                        }
+                        IconButton(onClick = { showNotesSheet = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_notes),
+                                contentDescription = stringResource(
+                                    R.string.speaker_notes
+                                ),
+                                tint = WaraqColors.WarmIvory
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        (index + 1).coerceAtMost(slides.lastIndex)
+                                    )
+                                }
+                            },
+                            enabled = index < slides.lastIndex
+                        ) {
+                            Text(
+                                text = stringResource(R.string.next_slide),
+                                color = WaraqColors.AntiqueGold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showNotesSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showNotesSheet = false },
+                containerColor = WaraqColors.NightCard
+            ) {
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    Text(
+                        text = stringResource(R.string.slides_notes_sheet),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = WaraqColors.AntiqueGold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = slides[index].notes.ifBlank {
+                            stringResource(R.string.no_speaker_notes)
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = WaraqColors.WarmIvory
+                    )
+                    Spacer(Modifier.height(28.dp))
+                }
+            }
+        }
+    }
+}
+
+/** One fullscreen slide with pinch + double-tap (1x ↔ 2x) zoom. */
+@Composable
+private fun ZoomableSlide(
+    slide: IrBlock.SlideBlock,
+    onTap: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit
+) {
+    var scale by remember(slide) { mutableFloatStateOf(1f) }
+    var offset by remember(slide) { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 3f)
+        offset = if (scale <= 1.02f) Offset.Zero else offset + panChange
+        onZoomChanged(scale > 1.02f)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(slide) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = {
+                        scale = if (scale > 1.02f) 1f else 2f
+                        if (scale <= 1.02f) offset = Offset.Zero
+                        onZoomChanged(scale > 1.02f)
+                    }
+                )
+            }
+            .transformable(
+                state = transformState,
+                canPan = { scale > 1.02f }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        SlideCard(
+            slide = slide,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .graphicsLayer(
+                    scaleX = scale,
+                    scaleY = scale,
+                    translationX = offset.x,
+                    translationY = offset.y
+                )
+        )
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return ctx as? Activity
 }
 
 @Composable

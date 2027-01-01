@@ -85,6 +85,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,7 +133,11 @@ fun PdfReaderScreen(
     initialOffsetY: Float = 0f,
     onDeepProgress: (page: Int, total: Int, scale: Float, offsetY: Float) -> Unit =
         { _, _, _, _ -> },
-    onSearchText: (String) -> List<SearchHit> = { emptyList() },
+    onSearchText: (query: String, allLibrary: Boolean) -> List<SearchHit> =
+        { _, _ -> emptyList() },
+    documentUri: String = uri.toString(),
+    previewBookmarks: List<Int>? = null,
+    previewShowIndex: Boolean = false,
     previewLoupe: Boolean = false,
     previewFilmstrip: Boolean = false,
     previewLoupeYFraction: Float = 0.30f
@@ -156,6 +161,13 @@ fun PdfReaderScreen(
     var loupeFactor by remember { mutableFloatStateOf(PdfLoupe.LOUPE_SCALE) }
     val scope = rememberCoroutineScope()
     val paceStore = remember(context) { ReadingPaceStore(context) }
+    val bookmarksStore = remember(context) { PdfBookmarksStore(context) }
+    var bookmarks by remember(documentUri) {
+        mutableStateOf(
+            previewBookmarks?.map { PdfBookmark(documentUri, it) }
+                ?: bookmarksStore.forUri(documentUri)
+        )
+    }
     var pageEnteredAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var pace by remember { mutableStateOf<ReadingPaceLogic.Pace?>(null) }
 
@@ -309,6 +321,37 @@ fun PdfReaderScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                val pageBookmarked = bookmarks.any { it.pageIndex == currentPage }
+                IconButton(onClick = {
+                    bookmarks = if (previewBookmarks != null) {
+                        PdfBookmarksLogic.toggle(bookmarks, documentUri, currentPage)
+                            .let { PdfBookmarksLogic.forUri(it, documentUri) }
+                    } else {
+                        bookmarksStore.toggle(documentUri, currentPage)
+                    }
+                }) {
+                    Icon(
+                        painter = painterResource(
+                            if (pageBookmarked) {
+                                R.drawable.ic_bookmark
+                            } else {
+                                R.drawable.ic_bookmark_outline
+                            }
+                        ),
+                        contentDescription = stringResource(
+                            if (pageBookmarked) {
+                                R.string.bookmark_remove
+                            } else {
+                                R.string.bookmark_add
+                            }
+                        ),
+                        tint = if (pageBookmarked) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                }
                 // Tap the page indicator for the filmstrip scrubber.
                 Text(
                     text = stringResource(R.string.page_of, currentPage + 1, pageCount),
@@ -498,7 +541,9 @@ fun PdfReaderScreen(
                     .padding(top = 64.dp, start = 20.dp, end = 20.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -680,6 +725,7 @@ fun PdfReaderScreen(
         var textQuery by remember { mutableStateOf("") }
         var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
         var searched by remember { mutableStateOf(false) }
+        var allLibrary by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showSearch = false },
             title = { Text(stringResource(R.string.search)) },
@@ -708,8 +754,31 @@ fun PdfReaderScreen(
                         singleLine = true
                     )
                     Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !allLibrary,
+                            onClick = { allLibrary = false },
+                            label = {
+                                Text(stringResource(R.string.search_this_document))
+                            }
+                        )
+                        FilterChip(
+                            selected = allLibrary,
+                            onClick = { allLibrary = true },
+                            label = {
+                                Text(stringResource(R.string.search_all_library))
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.pdf_search_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
-                        hits = onSearchText(textQuery)
+                        hits = onSearchText(textQuery, allLibrary)
                         searched = true
                     }) { Text(stringResource(R.string.search)) }
                     if (searched && hits.isEmpty()) {
@@ -774,53 +843,56 @@ fun PdfReaderScreen(
         )
     }
 
-    if (showIndex) {
-        AlertDialog(
-            onDismissRequest = { showIndex = false },
-            title = { Text(stringResource(R.string.index)) },
-            text = {
-                LazyColumn(modifier = Modifier.height(360.dp)) {
-                    items((1..pageCount).toList()) { pageNumber ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    showIndex = false
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pageNumber - 1)
-                                    }
-                                }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.page_of, pageNumber, pageCount
-                                ),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (pageNumber - 1 == currentPage) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(onClick = {
-                                showIndex = false
-                                peekPage = pageNumber - 1
-                            }) {
-                                Text(stringResource(R.string.peek_title))
-                            }
-                        }
+    if (showIndex || previewShowIndex) {
+        val indexPanel: @Composable () -> Unit = {
+            PdfIndexPanel(
+                pageCount = pageCount,
+                currentPage = currentPage,
+                bookmarks = bookmarks,
+                onPageSelected = { page ->
+                    showIndex = false
+                    scope.launch { pagerState.animateScrollToPage(page) }
+                },
+                onPeek = { page ->
+                    showIndex = false
+                    peekPage = page
+                },
+                onDeleteBookmark = { page ->
+                    bookmarks = if (previewBookmarks != null) {
+                        PdfBookmarksLogic.remove(bookmarks, documentUri, page)
+                    } else {
+                        bookmarksStore.remove(documentUri, page)
+                    }
+                },
+                onClose = { showIndex = false }
+            )
+        }
+        if (previewShowIndex) {
+            // Inline overlay so Roborazzi can capture the panel (dialogs
+            // live in a separate window the recorder cannot see).
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            ) {
+                Column(Modifier.padding(20.dp)) { indexPanel() }
+            }
+        } else {
+            AlertDialog(
+                onDismissRequest = { showIndex = false },
+                title = { Text(stringResource(R.string.index)) },
+                text = { indexPanel() },
+                confirmButton = {
+                    OutlinedButton(onClick = { showIndex = false }) {
+                        Text(stringResource(R.string.cancel))
                     }
                 }
-            },
-            confirmButton = {
-                OutlinedButton(onClick = { showIndex = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+            )
+        }
     }
 
     quoteCard?.let { card ->
@@ -830,6 +902,135 @@ fun PdfReaderScreen(
             onShareText = { quoteCard = null; onQuoteText(it) },
             onShareImage = { quoteCard = null; onQuoteImage(it) }
         )
+    }
+}
+
+
+/**
+ * Index panel with two tabs (v5.0): all pages and this file's
+ * bookmarks (N), with direct delete and instant jump.
+ */
+@Composable
+private fun PdfIndexPanel(
+    pageCount: Int,
+    currentPage: Int,
+    bookmarks: List<PdfBookmark>,
+    onPageSelected: (Int) -> Unit,
+    onPeek: (Int) -> Unit,
+    onDeleteBookmark: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    var bookmarksTab by remember { mutableStateOf(bookmarks.isNotEmpty()) }
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !bookmarksTab,
+                onClick = { bookmarksTab = false },
+                label = { Text(stringResource(R.string.all_pages_tab)) }
+            )
+            FilterChip(
+                selected = bookmarksTab,
+                onClick = { bookmarksTab = true },
+                label = {
+                    Text(stringResource(R.string.bookmarks_tab, bookmarks.size))
+                }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (bookmarksTab) {
+            if (bookmarks.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.bookmarks_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                LazyColumn(modifier = Modifier.height(320.dp)) {
+                    items(bookmarks, key = { it.pageIndex }) { bookmark ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPageSelected(bookmark.pageIndex) }
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_bookmark),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = bookmark.label.ifBlank {
+                                    stringResource(
+                                        R.string.bookmark_page,
+                                        bookmark.pageIndex + 1
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (bookmark.pageIndex == currentPage) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = {
+                                onDeleteBookmark(bookmark.pageIndex)
+                            }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(
+                                        R.string.bookmark_delete
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(modifier = Modifier.height(320.dp)) {
+                items((1..pageCount).toList()) { pageNumber ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPageSelected(pageNumber - 1) }
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.page_of, pageNumber, pageCount
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (pageNumber - 1 == currentPage) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (bookmarks.any { it.pageIndex == pageNumber - 1 }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_bookmark),
+                                contentDescription = stringResource(
+                                    R.string.bookmarks_tab, bookmarks.size
+                                ),
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        OutlinedButton(onClick = { onPeek(pageNumber - 1) }) {
+                            Text(stringResource(R.string.peek_title))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

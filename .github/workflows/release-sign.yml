@@ -1,0 +1,127 @@
+name: Release Sign
+
+# Signed release build from GitHub Secrets only. No keystore or password
+# is ever committed to the repository. Without the secrets this workflow
+# explains exactly what to add and stops cleanly (no cryptic failure).
+on:
+  workflow_dispatch:
+    inputs:
+      build_bundle:
+        description: "Also build the AAB bundle (bundleRelease)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        id: secrets
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "$KEYSTORE_PASSWORD" ] && missing="$missing KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing KEY_ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## 🔑 أسرار التوقيع غير مضبوطة بعد / Signing secrets not set yet"
+              echo ""
+              echo "المفقود / Missing:$missing"
+              echo ""
+              echo "أضفها من: Settings → Secrets and variables → Actions → New repository secret"
+              echo ""
+              echo "- \`KEYSTORE_BASE64\`: ملف الـ keystore بصيغة Base64"
+              echo "- \`KEYSTORE_PASSWORD\`: كلمة مرور الـ keystore"
+              echo "- \`KEY_ALIAS\`: اسم المفتاح (alias)"
+              echo "- \`KEY_PASSWORD\`: كلمة مرور المفتاح"
+              echo ""
+              echo "خطوات إنشاء المفتاح دون تثبيت Java محلياً موجودة في README (قسم Release Signing)."
+              echo "Add them under Settings → Secrets and variables → Actions, then re-run this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Signing secrets missing:$missing — see step summary. Nothing was built."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "All signing secrets present."
+          fi
+
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        if: steps.secrets.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode keystore to runner temp
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/waraq-release.jks"
+          ls -la "${{ runner.temp }}/waraq-release.jks"
+
+      - name: Build signed release APK
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/waraq-release.jks
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Build release bundle (optional)
+        if: steps.secrets.outputs.ready == 'true' && inputs.build_bundle
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/waraq-release.jks
+        run: ./gradlew bundleRelease --stacktrace
+
+      - name: Verify signature + zero permissions + size
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          echo "APK: $APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -n 1)
+          "$AAPT2" dump permissions "$APK" | tee /tmp/permissions.txt
+          if grep -q "uses-permission:" /tmp/permissions.txt; then
+            echo "::error::Zero-permissions gate FAILED"
+            exit 1
+          fi
+          echo "Zero-permissions gate PASSED: 0 uses-permission"
+          SIZE=$(stat -c %s "$APK")
+          echo "APK size bytes: $SIZE"
+          if [ "$SIZE" -gt 7864320 ]; then
+            echo "::error::Size gate FAILED: $SIZE > 7864320 bytes (7.5 MiB)"
+            exit 1
+          fi
+          sha256sum "$APK" | tee app/build/outputs/apk/release/SHA256SUMS.txt
+
+      - name: Upload signed APK + SHA-256
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: waraq-release-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/SHA256SUMS.txt
+            app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Wipe keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/waraq-release.jks"

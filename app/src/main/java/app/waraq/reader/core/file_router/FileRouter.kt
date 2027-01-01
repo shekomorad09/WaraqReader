@@ -140,7 +140,11 @@ data class RecentFile(
     val cacheName: String? = null,
     /** Deep resume: zoom scale and vertical pan offset on the last page. */
     val lastScale: Float = 1f,
-    val lastOffsetY: Float = 0f
+    val lastOffsetY: Float = 0f,
+    /** File size in bytes when known (0 = unknown), for size sorting. */
+    val sizeBytes: Long = 0L,
+    /** Pinned to the top of the library (v5.0). */
+    val pinned: Boolean = false
 )
 
 /** Local-only recent files list, persisted in SharedPreferences as JSON. */
@@ -165,7 +169,9 @@ class RecentFilesStore(context: Context) {
                             totalPages = obj.optInt("totalPages"),
                             cacheName = obj.optString("cacheName").takeIf { it.isNotBlank() },
                             lastScale = obj.optDouble("lastScale", 1.0).toFloat(),
-                            lastOffsetY = obj.optDouble("lastOffsetY", 0.0).toFloat()
+                            lastOffsetY = obj.optDouble("lastOffsetY", 0.0).toFloat(),
+                            sizeBytes = obj.optLong("sizeBytes"),
+                            pinned = obj.optBoolean("pinned")
                         )
                     )
                 }
@@ -181,7 +187,9 @@ class RecentFilesStore(context: Context) {
                 totalPages = if (file.totalPages == 0) previous.totalPages else file.totalPages,
                 cacheName = file.cacheName ?: previous.cacheName,
                 lastScale = if (file.lastScale == 1f) previous.lastScale else file.lastScale,
-                lastOffsetY = if (file.lastOffsetY == 0f) previous.lastOffsetY else file.lastOffsetY
+                lastOffsetY = if (file.lastOffsetY == 0f) previous.lastOffsetY else file.lastOffsetY,
+                sizeBytes = if (file.sizeBytes == 0L) previous.sizeBytes else file.sizeBytes,
+                pinned = previous.pinned
             )
         } else {
             file
@@ -240,6 +248,28 @@ class RecentFilesStore(context: Context) {
         return updated
     }
 
+    /** Pins/unpins one recent; pinned entries sort first in the library. */
+    fun togglePin(uri: String): List<RecentFile> {
+        val updated = load().map {
+            if (it.uri == uri) it.copy(pinned = !it.pinned) else it
+        }
+        save(updated)
+        return updated
+    }
+
+    /**
+     * Removes one recent record. Returns the updated list and the removed
+     * entry (so the caller can delete its mirror copy); the user's
+     * original file is never touched.
+     */
+    fun remove(uri: String): Pair<List<RecentFile>, RecentFile?> {
+        val current = load()
+        val removed = current.firstOrNull { it.uri == uri }
+        val updated = current.filterNot { it.uri == uri }
+        save(updated)
+        return updated to removed
+    }
+
     private fun save(items: List<RecentFile>) {
         val array = JSONArray()
         items.forEach { item ->
@@ -254,6 +284,8 @@ class RecentFilesStore(context: Context) {
                     .put("cacheName", item.cacheName ?: "")
                     .put("lastScale", item.lastScale.toDouble())
                     .put("lastOffsetY", item.lastOffsetY.toDouble())
+                    .put("sizeBytes", item.sizeBytes)
+                    .put("pinned", item.pinned)
             )
         }
         prefs.edit().putString(KEY, array.toString()).apply()

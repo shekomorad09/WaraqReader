@@ -1,6 +1,6 @@
 # ورق — WaraqReader
 
-![v4.3](https://img.shields.io/badge/version-v4.3-0D8A6F)
+![v4.3](https://img.shields.io/badge/version-v5.0-0D8A6F)
 ![minSdk 28](https://img.shields.io/badge/minSdk-28-1E2829)
 ![0 Permissions](https://img.shields.io/badge/permissions-0-D4A843)
 ![100% Offline](https://img.shields.io/badge/offline-100%25-0D8A6F)
@@ -64,6 +64,35 @@ cd WaraqReader
 ```
 
 يتطلب JDK 17. لا مفاتيح ولا أسرار ولا توقيع إصدار إجباري للبناء التجريبي.
+
+
+### توقيع الإصدار (Release Signing) عبر GitHub Secrets — دون Java محلي
+
+بناء الإصدار الموقّع يعمل بالكامل على GitHub Actions
+(`.github/workflows/release-sign.yml`)، فلا تحتاج تثبيت Java أو
+Android SDK على جهازك:
+
+1. أنشئ مفتاح التوقيع مرة واحدة على سحابة آمنة تثق بها (أو جلسة
+   GitHub Actions مؤقتة لمرة واحدة) بأمر `keytool -genkeypair`، واحفظ
+   ملف `.jks` وكلمات المرور في مكان آمن — فقدان المفتاح يعني عدم
+   القدرة على تحديث التطبيق المثبّت بنفس التوقيع.
+2. حوّل الملف إلى Base64، ثم أضف الأسرار الأربعة في
+   **Settings ← Secrets and variables ← Actions**:
+   `KEYSTORE_BASE64` و`KEYSTORE_PASSWORD` و`KEY_ALIAS` و`KEY_PASSWORD`.
+3. شغّل workflow **Release Sign** يدوياً (مع خيار AAB اختياري) أو ادفع
+   وسماً بصيغة `v*`. يتحقق الـ workflow من التوقيع وصفر الصلاحيات
+   والحجم، ويرفع APK الموقّع مع SHA-256، ويمسح المفتاح من الـ runner.
+4. لا تلتزم ملف `.jks` أو أي كلمة مرور في المستودع أبداً. إن غابت
+   الأسرار يشرح الـ workflow ما يجب إضافته ويتوقف بهدوء.
+
+### جديد v5.0
+
+- عروض: سحب أفقي بين الشرائح وملء شاشة غامر حقيقي مع تكبير وتدوير
+  وملاحظات متحدث.
+- إشارات مرجعية لكل PDF، وبحث داخل المستند أو كل المكتبة.
+- مكتبة: بحث بالاسم وداخل المستندات، فرز، تثبيت، وإدارة التخزين المؤقت.
+- فهرس فصول EPUB الحقيقي (nav.xhtml / toc.ncx)، ودعم TalkBack أوسع،
+  وبوابات CI آلية لصفر الصلاحيات والحجم وLint.
 
 ### الهوية البصرية — Waraq Editorial
 
@@ -172,6 +201,33 @@ variant.
 - License: **MIT** — see [`LICENSE`](LICENSE).
 - Third-party libraries and their licenses:
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+
+### Release Signing via GitHub Secrets (no local Java)
+
+The signed release build runs entirely on GitHub Actions
+(`.github/workflows/release-sign.yml`):
+
+1. Create the signing key once on a trusted secure cloud (or a one-off
+   temporary GitHub Actions session) with `keytool -genkeypair`, and keep
+   the `.jks` file and passwords somewhere safe.
+2. Base64-encode the file and add four secrets under
+   **Settings → Secrets and variables → Actions**:
+   `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+3. Run the **Release Sign** workflow manually (optional AAB) or push a
+   `v*` tag. It verifies the signature, zero permissions and size,
+   uploads the signed APK + SHA-256, and wipes the key from the runner.
+4. Never commit a `.jks` file or any password. With secrets missing,
+   the workflow explains what to add and stops cleanly.
+
+### What's new in v5.0
+
+- Presentations: horizontal slide paging and true immersive fullscreen
+  with zoom, rotation and speaker notes.
+- Per-PDF bookmarks; search inside the document or the whole library.
+- Library name + in-document search, sorting, pinning, cache management.
+- Real EPUB chapter titles (nav.xhtml / toc.ncx), broader TalkBack
+  support, and automated CI gates for permissions, size and Lint.
 
 ---
 

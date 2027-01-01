@@ -25,7 +25,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +48,7 @@ import app.waraq.reader.R
 import app.waraq.reader.core.coach_bubbles.TimedCoachBubble
 import app.waraq.reader.core.file_router.DocKind
 import app.waraq.reader.core.file_router.RecentFile
+import app.waraq.reader.core.search.SearchHit
 
 enum class LibraryFilter(val labelRes: Int) {
     ALL(R.string.filter_all),
@@ -72,10 +76,24 @@ fun LibraryScreen(
     onOpenRecent: (RecentFile) -> Unit,
     modifier: Modifier = Modifier,
     forceCoachBubble: Boolean = false,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onSearchDocuments: (String) -> List<SearchHit> = { emptyList() },
+    onOpenSearchHit: (SearchHit) -> Unit = {},
+    onTogglePin: (RecentFile) -> Unit = {},
+    onRemoveRecent: (RecentFile) -> Unit = {},
+    initialQuery: String = "",
+    initialSort: LibrarySort = LibrarySort.RECENT
 ) {
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
-    val visibleRecents = recents.filter { filter.matches(it) }
+    var query by remember { mutableStateOf(initialQuery) }
+    var sort by remember { mutableStateOf(initialSort) }
+    val visibleRecents = LibraryLogic.sortRecents(
+        LibraryLogic.filterByName(recents.filter { filter.matches(it) }, query),
+        sort
+    )
+    val insideHits = remember(query) {
+        if (query.trim().length >= 2) onSearchDocuments(query) else emptyList()
+    }
     val continueFile = recents.firstOrNull { it.lastPage > 0 && it.totalPages > 1 }
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -178,6 +196,79 @@ fun LibraryScreen(
                 }
             }
             item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.library_search_hint)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = stringResource(R.string.search)
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        LibrarySort.RECENT to R.string.sort_recent,
+                        LibrarySort.NAME to R.string.sort_name,
+                        LibrarySort.KIND to R.string.sort_kind,
+                        LibrarySort.SIZE to R.string.sort_size
+                    ).forEach { (option, labelRes) ->
+                        FilterChip(
+                            selected = sort == option,
+                            onClick = { sort = option },
+                            label = {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier.height(34.dp)
+                        )
+                    }
+                }
+            }
+            if (insideHits.isNotEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.library_inside_results),
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                }
+                items(insideHits, key = { it.uri + "#" + it.page }) { hit ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenSearchHit(hit) }
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                text = hit.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = hit.snippet,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -218,12 +309,21 @@ fun LibraryScreen(
                 item {
                     EmptyShelf(
                         title = stringResource(R.string.recent_empty_title),
-                        body = stringResource(R.string.recent_empty_body)
+                        body = if (query.isNotBlank()) {
+                            stringResource(R.string.library_no_matches)
+                        } else {
+                            stringResource(R.string.recent_empty_body)
+                        }
                     )
                 }
             } else {
                 items(visibleRecents, key = { it.uri }) { recent ->
-                    RecentRow(recent = recent, onClick = { onOpenRecent(recent) })
+                    RecentRow(
+                        recent = recent,
+                        onClick = { onOpenRecent(recent) },
+                        onTogglePin = { onTogglePin(recent) },
+                        onRemove = { onRemoveRecent(recent) }
+                    )
                 }
             }
             item { Spacer(Modifier.height(110.dp)) }
@@ -296,7 +396,13 @@ fun EmptyShelf(title: String, body: String) {
 }
 
 @Composable
-fun RecentRow(recent: RecentFile, onClick: () -> Unit) {
+fun RecentRow(
+    recent: RecentFile,
+    onClick: () -> Unit,
+    onTogglePin: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null
+) {
+    var menuOpen by remember(recent.uri) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -321,7 +427,10 @@ fun RecentRow(recent: RecentFile, onClick: () -> Unit) {
             ) {
                 Icon(
                     painter = painterResource(iconForKind(recent.kind)),
-                    contentDescription = null,
+                    contentDescription = stringResource(
+                        R.string.cd_file_kind,
+                        stringResource(recent.kind.labelRes)
+                    ),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(24.dp)
                 )
@@ -339,6 +448,61 @@ fun RecentRow(recent: RecentFile, onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (recent.pinned) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pin),
+                    contentDescription = stringResource(R.string.pinned_recent),
+                    tint = androidx.compose.ui.graphics.Color.Unspecified,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            if (onTogglePin != null || onRemove != null) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_more_vert),
+                            contentDescription = stringResource(
+                                R.string.recent_actions
+                            )
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false }
+                    ) {
+                        if (onTogglePin != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (recent.pinned) {
+                                                R.string.unpin_recent
+                                            } else {
+                                                R.string.pin_recent
+                                            }
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onTogglePin()
+                                }
+                            )
+                        }
+                        if (onRemove != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(stringResource(R.string.remove_recent))
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onRemove()
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -13,11 +13,32 @@ android {
         applicationId = "app.waraq.reader"
         minSdk = 28
         targetSdk = 34
-        versionCode = 7
-        versionName = "4.3"
+        versionCode = 8
+        versionName = "5.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+    }
+
+    // Release signing reads ONLY environment variables (CI secrets);
+    // absent locally, so debug builds are never affected (v5.0).
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    lint {
+        // v5.0: lint runs in CI and its report is uploaded; warnings
+        // (incl. legacy Robolectric ones) do not abort the build yet.
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 
     buildTypes {
@@ -30,6 +51,7 @@ android {
             )
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

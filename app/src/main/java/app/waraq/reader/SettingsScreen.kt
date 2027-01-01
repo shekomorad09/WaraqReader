@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -22,6 +25,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -39,7 +49,11 @@ fun SettingsScreen(
     onLanguageChange: (String) -> Unit,
     onAppearanceChange: (String) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cacheBytes: Long = 0L,
+    cacheFiles: Int = 0,
+    cacheLimitBytes: Long = 150L * 1024 * 1024,
+    onClearCache: () -> Long = { 0L }
 ) {
     Column(
         modifier = modifier
@@ -120,6 +134,13 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        CacheCard(
+            initialBytes = cacheBytes,
+            initialFiles = cacheFiles,
+            limitBytes = cacheLimitBytes,
+            onClearCache = onClearCache
+        )
+        Spacer(Modifier.height(16.dp))
         CollaborationBadge()
         Spacer(Modifier.height(24.dp))
     }
@@ -147,13 +168,17 @@ private fun CollaborationBadge() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
+            val badgeDescription = stringResource(R.string.cd_collab_badge)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = badgeDescription
+                }
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_collab_google_g),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.cd_collab_google),
                     tint = androidx.compose.ui.graphics.Color.Unspecified,
                     modifier = Modifier.size(22.dp)
                 )
@@ -162,7 +187,7 @@ private fun CollaborationBadge() {
                 Spacer(Modifier.width(10.dp))
                 Icon(
                     painter = painterResource(R.drawable.ic_collab_muse),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.cd_collab_muse),
                     tint = androidx.compose.ui.graphics.Color.Unspecified,
                     modifier = Modifier.size(22.dp)
                 )
@@ -197,5 +222,89 @@ private fun LanguageOption(label: String, selected: Boolean, onClick: () -> Unit
     ) {
         RadioButton(selected = selected, onClick = onClick)
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Temporary mirror-cache card (v5.0): usage + confirmed clear. */
+@Composable
+private fun CacheCard(
+    initialBytes: Long,
+    initialFiles: Int,
+    limitBytes: Long,
+    onClearCache: () -> Long
+) {
+    var bytes by remember(initialBytes) { mutableLongStateOf(initialBytes) }
+    var files by remember(initialFiles) { mutableStateOf(initialFiles) }
+    var freed by remember { mutableLongStateOf(0L) }
+    var confirm by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text(
+                text = stringResource(R.string.cache_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    R.string.cache_usage,
+                    formatCacheBytes(bytes),
+                    formatCacheBytes(limitBytes),
+                    files
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (freed > 0L) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(
+                        R.string.cache_cleared, formatCacheBytes(freed)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { confirm = true },
+                enabled = bytes > 0L
+            ) {
+                Text(stringResource(R.string.cache_clear))
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.cache_clear_title)) },
+            text = { Text(stringResource(R.string.cache_clear_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    freed = onClearCache()
+                    bytes = 0L
+                    files = 0
+                    confirm = false
+                }) { Text(stringResource(R.string.cache_clear)) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+private fun formatCacheBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 0.1) {
+        "%.1f MB".format(java.util.Locale.US, mb)
+    } else {
+        "%.0f KB".format(java.util.Locale.US, bytes / 1024.0)
     }
 }

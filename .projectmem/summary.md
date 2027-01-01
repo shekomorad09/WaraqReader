@@ -6,6 +6,7 @@ _Last updated: 2026-12-30_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [OPEN] #0007 v4.3 done: RTL edge handoff fix, NBSP stats, filmstrip recycle, topbar scrim, collab badge, MIT LICENSE + THIRD_PARTY_NOTICES + bilingual README; run 52858978981 green, APK 6872806B, 123 tests (open)
 - [OPEN] #0005 v4.1 done: Editorial identity, immersive zoom bar fix, loupe/filmstrip/column snap/pace, record view/smart RTL tables, zero merged-manifest permissions; run 52838225230 green 97 tests APK 6803300 (open)
 - [OPEN] #0004 v4 started: PDF gesture/tile fix, remove camera/OCR/Tesseract, professional multi-sheet tables (open)
 - [OPEN] #0003 v3 started: resume mirror cache LRU 150MB, PDF pager/zoom arbitration, Arabic OCR, FTS4, peek, chips (open)

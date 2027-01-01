@@ -248,7 +248,8 @@ fun WaraqApp(
                             name = pending.name,
                             kind = kind,
                             openedAt = System.currentTimeMillis(),
-                            cacheName = cacheName
+                            cacheName = cacheName,
+                            sizeBytes = bytes.size.toLong()
                         )
                     )
                 }
@@ -352,7 +353,17 @@ fun WaraqApp(
                             )
                         }
                     },
-                    onSearchText = { query -> searchIndex.search(query) },
+                    documentUri = currentUri?.toString() ?: doc.uri.toString(),
+                    onSearchText = { query, allLibrary ->
+                        if (allLibrary) {
+                            searchIndex.search(query)
+                        } else {
+                            searchIndex.search(
+                                query,
+                                uriFilter = currentUri?.toString()
+                            )
+                        }
+                    },
                     onToggleAppearance = {
                         onAppearanceChange(
                             if (appearance == "dark") "light" else "dark"
@@ -395,14 +406,41 @@ fun WaraqApp(
                             appearance = appearance,
                             onLanguageChange = onLanguageChange,
                             onAppearanceChange = onAppearanceChange,
-                            onBack = { showSettings = false }
+                            onBack = { showSettings = false },
+                            cacheBytes = cacheStore.totalSizeBytes(),
+                            cacheFiles = cacheStore.fileCount(),
+                            onClearCache = { cacheStore.clearAll() }
                         )
                     } else {
                         LibraryScreen(
                             recents = recents,
                             onOpenFile = ::pickFile,
                             onOpenRecent = { openRecent(it) },
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            onSearchDocuments = { query ->
+                                searchIndex.search(query)
+                            },
+                            onOpenSearchHit = { hit ->
+                                val target = recents.firstOrNull {
+                                    it.uri == hit.uri
+                                }
+                                if (target != null) {
+                                    openRecent(target)
+                                } else {
+                                    openUri(Uri.parse(hit.uri))
+                                }
+                            },
+                            onTogglePin = { recent ->
+                                recents = recentStore.togglePin(recent.uri)
+                            },
+                            onRemoveRecent = { recent ->
+                                val (updated, removed) =
+                                    recentStore.remove(recent.uri)
+                                // Mirror copy only; the original file of
+                                // the user is never touched.
+                                cacheStore.deleteMirror(removed?.cacheName)
+                                recents = updated
+                            }
                         )
                     }
                     WaraqTab.DOCUMENTS -> CollectionScreen(

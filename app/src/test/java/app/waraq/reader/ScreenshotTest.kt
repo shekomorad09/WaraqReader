@@ -42,7 +42,10 @@ import app.waraq.reader.core.file_router.FileDiagnostic
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.core.theme.WaraqTheme
 import app.waraq.reader.feature_library.LibraryScreen
+import app.waraq.reader.core.search.SearchHit
+import app.waraq.reader.feature_library.LibrarySort
 import app.waraq.reader.feature_presentations.PresentationsScreen
+import app.waraq.reader.feature_presentations.SlideStage
 import app.waraq.reader.feature_reader.DiagnosticScreen
 import app.waraq.reader.feature_reader.PdfReaderScreen
 import app.waraq.reader.feature_reader.ReaderContent
@@ -762,6 +765,101 @@ class ScreenshotTest {
                 previewPageCount = 180,
                 forceToolbarVisible = true,
                 initialScale = 2f
+            )
+        }
+    }
+
+    private val sampleSlides = listOf(
+        IrBlock.SlideBlock(
+            title = "عرض المبيعات الشهري",
+            bullets = listOf(
+                "نمو الإيرادات بنسبة اثني عشر في المئة",
+                "تصدّرت فئة الدفاتر المبيعات",
+                "زيادة المخزون قبل موسم الامتحانات"
+            ),
+            notes = "ركّز على نمو فئة الدفاتر عند العرض."
+        ),
+        IrBlock.SlideBlock(
+            title = "الخطة القادمة",
+            bullets = listOf("التوسع الإقليمي", "إطلاق منتجات جديدة"),
+            notes = "اشرح خطوات التوسع بالترتيب."
+        ),
+        IrBlock.SlideBlock(
+            title = "الخلاصة",
+            bullets = listOf("الحفاظ على الأسعار الحالية")
+        )
+    )
+
+    @Test
+    fun slidesStageAr() {
+        capture("slides_stage_ar") {
+            Column(Modifier.fillMaxSize().padding(20.dp)) {
+                SlideStage(
+                    title = "عرض-المبيعات.pptx",
+                    slides = sampleSlides,
+                    onQuoteSlide = { _, _ -> },
+                    onShareSlide = { _, _ -> }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun slidesFullscreenAr() {
+        capture("slides_fullscreen_ar") {
+            SlideStage(
+                title = "عرض-المبيعات.pptx",
+                slides = sampleSlides,
+                onQuoteSlide = { _, _ -> },
+                onShareSlide = { _, _ -> },
+                previewFullscreen = true
+            )
+        }
+    }
+
+    @Test
+    fun pdfBookmarksAr() {
+        capture("pdf_bookmarks_ar") {
+            PdfReaderScreen(
+                title = "كتاب-الورق-والحبر.pdf",
+                uri = Uri.parse("content://sample/1"),
+                onBack = {},
+                onQuoteText = {},
+                onQuoteImage = {},
+                previewBitmap = samplePdfPage(),
+                previewPageCount = 180,
+                forceToolbarVisible = true,
+                previewBookmarks = listOf(4, 17, 42),
+                previewShowIndex = true
+            )
+        }
+    }
+
+    @Test
+    fun librarySearchSortAr() {
+        capture("library_search_sort_ar") {
+            LibraryScreen(
+                recents = sampleRecents.mapIndexed { i, recent ->
+                    recent.copy(
+                        sizeBytes = (i + 1) * 1_500_000L,
+                        pinned = i == 1
+                    )
+                },
+                onOpenFile = {},
+                onOpenRecent = {},
+                onOpenSettings = {},
+                onSearchDocuments = {
+                    listOf(
+                        SearchHit(
+                            uri = "content://sample/5",
+                            title = "رواية-الورق.epub",
+                            page = 3,
+                            snippet = "…رائحة «الورق» العتيق تملأ المكان…"
+                        )
+                    )
+                },
+                initialQuery = "ورق",
+                initialSort = LibrarySort.SIZE
             )
         }
     }
