@@ -72,14 +72,18 @@ object EpubParser {
         val tocTitles = mutableMapOf<String, String>()
         navHref?.let { href ->
             entries[resolve(baseDir, href)]?.let { navBytes ->
-                tocTitles.putAll(navTitles(navBytes, baseDir))
+                runCatching { navTitles(navBytes, baseDir) }
+                    .getOrDefault(emptyMap())
+                    .let { tocTitles.putAll(it) }
             }
         }
         if (tocTitles.isEmpty()) {
             val ncx = ncxHref ?: spineTocId?.let { manifest[it] }
             ncx?.let { href ->
                 entries[resolve(baseDir, href)]?.let { ncxBytes ->
-                    tocTitles.putAll(ncxTitles(ncxBytes, baseDir))
+                    runCatching { ncxTitles(ncxBytes, baseDir) }
+                        .getOrDefault(emptyMap())
+                        .let { tocTitles.putAll(it) }
                 }
             }
         }

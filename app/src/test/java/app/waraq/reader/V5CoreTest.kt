@@ -3,6 +3,7 @@ package app.waraq.reader
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import app.waraq.reader.core.file_router.DocKind
 import app.waraq.reader.core.file_router.RecentFile
 import app.waraq.reader.core.resume.RecentCacheStore
@@ -223,7 +224,7 @@ class EpubTocTest {
                     </package>
                 """.trimIndent(),
                 "OEBPS/nav.xhtml" to """
-                    <html><body><nav epub:type="toc"><ol>
+                    <html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
                       <li><a href="ch1.xhtml#start">الفصل الأول: البداية</a></li>
                       <li><a href="ch2.xhtml">الفصل الثاني: الحبر</a></li>
                     </ol></nav></body></html>
@@ -289,6 +290,7 @@ class CollabBadgeSemanticsTest {
         }
         composeRule
             .onNodeWithContentDescription("بُني بالتعاون بين Google وMuse 2026")
+            .performScrollTo()
             .assertIsDisplayed()
     }
 }

@@ -318,7 +318,15 @@ fun SlideStage(
         }
     }
 
-    if (fullscreen) {
+    if (fullscreen && previewFullscreen) {
+        // Inline stage so Roborazzi can capture it (a Dialog lives in a
+        // separate window/root the recorder cannot capture).
+        SlidesFullscreenStage(
+            slides = slides,
+            initialIndex = index,
+            onDismiss = { fullscreen = false }
+        )
+    } else if (fullscreen) {
         SlidesFullscreenDialog(
             slides = slides,
             initialIndex = index,
@@ -332,12 +340,9 @@ fun SlideStage(
 
 /**
  * Real immersive fullscreen (v5.0): full-screen Dialog on Forest Slate,
- * system bars hidden, HorizontalPager slides, pinch / double-tap zoom
- * inside a slide (paging only at 1x), tap-toggled floating bar with
- * exit, counter, optional rotation and speaker-notes bottom sheet.
- * Closing restores the previous orientation and system bars.
+ * system bars hidden, closing restores orientation and bars. The stage
+ * itself is a separate composable so previews can render it inline.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SlidesFullscreenDialog(
     slides: List<IrBlock.SlideBlock>,
@@ -346,18 +351,6 @@ private fun SlidesFullscreenDialog(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    val pagerState = rememberPagerState(
-        initialPage = initialIndex.coerceIn(0, slides.lastIndex),
-        pageCount = { slides.size }
-    )
-    val index = pagerState.currentPage
-    var barVisible by remember { mutableStateOf(true) }
-    var showNotesSheet by remember { mutableStateOf(false) }
-    var landscape by remember { mutableStateOf(false) }
-    var slideZoomed by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    // Hide system bars while open; restore orientation + bars on close.
     DisposableEffect(activity) {
         val window = activity?.window
         val previousOrientation = activity?.requestedOrientation
@@ -377,131 +370,157 @@ private fun SlidesFullscreenDialog(
             activity?.requestedOrientation = previousOrientation
         }
     }
-
     Dialog(
-        onDismissRequest = { onDismiss(index) },
+        onDismissRequest = { onDismiss(initialIndex) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(WaraqColors.ForestSlate)
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                pageSpacing = 16.dp,
-                contentPadding = PaddingValues(16.dp),
-                // Paging only at 1x; a zoomed slide pans inside itself.
-                userScrollEnabled = !slideZoomed
-            ) { page ->
-                ZoomableSlide(
-                    slide = slides[page],
-                    onTap = { barVisible = !barVisible },
-                    onZoomChanged = { zoomed -> slideZoomed = zoomed }
-                )
-            }
+        SlidesFullscreenStage(
+            slides = slides,
+            initialIndex = initialIndex,
+            onDismiss = onDismiss,
+            activity = activity
+        )
+    }
+}
 
-            AnimatedVisibility(
-                visible = barVisible,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 20.dp)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun SlidesFullscreenStage(
+    slides: List<IrBlock.SlideBlock>,
+    initialIndex: Int,
+    onDismiss: (Int) -> Unit,
+    activity: Activity? = null
+) {
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, slides.lastIndex),
+        pageCount = { slides.size }
+    )
+    val index = pagerState.currentPage
+    var barVisible by remember { mutableStateOf(true) }
+    var showNotesSheet by remember { mutableStateOf(false) }
+    var landscape by remember { mutableStateOf(false) }
+    var slideZoomed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WaraqColors.ForestSlate)
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            pageSpacing = 16.dp,
+            contentPadding = PaddingValues(16.dp),
+            // Paging only at 1x; a zoomed slide pans inside itself.
+            userScrollEnabled = !slideZoomed
+        ) { page ->
+            ZoomableSlide(
+                slide = slides[page],
+                onTap = { barVisible = !barVisible },
+                onZoomChanged = { slideZoomed = it }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = barVisible,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 20.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = WaraqColors.NightCard,
+                shadowElevation = 8.dp
             ) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = WaraqColors.NightCard,
-                    shadowElevation = 8.dp
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(onClick = { onDismiss(index) }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(
-                                    R.string.exit_fullscreen
-                                ),
-                                tint = WaraqColors.WarmIvory
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.slide_of, index + 1, slides.size
+                    IconButton(onClick = { onDismiss(index) }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(
+                                R.string.exit_fullscreen
                             ),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = WaraqColors.WarmIvory
+                            tint = WaraqColors.WarmIvory
                         )
-                        IconButton(onClick = {
-                            landscape = !landscape
-                            activity?.requestedOrientation = if (landscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.slide_of, index + 1, slides.size
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = WaraqColors.WarmIvory
+                    )
+                    IconButton(onClick = {
+                        landscape = !landscape
+                        activity?.requestedOrientation = if (landscape) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
+                    }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_rotate),
+                            contentDescription = stringResource(
+                                R.string.rotate_screen
+                            ),
+                            tint = WaraqColors.WarmIvory
+                        )
+                    }
+                    IconButton(onClick = { showNotesSheet = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_notes),
+                            contentDescription = stringResource(
+                                R.string.speaker_notes
+                            ),
+                            tint = WaraqColors.WarmIvory
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    (index + 1).coerceAtMost(slides.lastIndex)
+                                )
                             }
-                        }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_rotate),
-                                contentDescription = stringResource(
-                                    R.string.rotate_screen
-                                ),
-                                tint = WaraqColors.WarmIvory
-                            )
-                        }
-                        IconButton(onClick = { showNotesSheet = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_notes),
-                                contentDescription = stringResource(
-                                    R.string.speaker_notes
-                                ),
-                                tint = WaraqColors.WarmIvory
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(
-                                        (index + 1).coerceAtMost(slides.lastIndex)
-                                    )
-                                }
-                            },
-                            enabled = index < slides.lastIndex
-                        ) {
-                            Text(
-                                text = stringResource(R.string.next_slide),
-                                color = WaraqColors.AntiqueGold
-                            )
-                        }
+                        },
+                        enabled = index < slides.lastIndex
+                    ) {
+                        Text(
+                            text = stringResource(R.string.next_slide),
+                            color = WaraqColors.AntiqueGold
+                        )
                     }
                 }
             }
         }
+    }
 
-        if (showNotesSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showNotesSheet = false },
-                containerColor = WaraqColors.NightCard
-            ) {
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                    Text(
-                        text = stringResource(R.string.slides_notes_sheet),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = WaraqColors.AntiqueGold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = slides[index].notes.ifBlank {
-                            stringResource(R.string.no_speaker_notes)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = WaraqColors.WarmIvory
-                    )
-                    Spacer(Modifier.height(28.dp))
-                }
+    if (showNotesSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotesSheet = false },
+            containerColor = WaraqColors.NightCard
+        ) {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text(
+                    text = stringResource(R.string.slides_notes_sheet),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = WaraqColors.AntiqueGold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = slides[index].notes.ifBlank {
+                        stringResource(R.string.no_speaker_notes)
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = WaraqColors.WarmIvory
+                )
+                Spacer(Modifier.height(28.dp))
             }
         }
     }
