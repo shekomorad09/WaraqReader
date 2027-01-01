@@ -870,16 +870,20 @@ fun PdfReaderScreen(
         if (previewShowIndex) {
             // Inline overlay so Roborazzi can capture the panel (dialogs
             // live in a separate window the recorder cannot see).
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 10.dp,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
-                Column(Modifier.padding(20.dp)) { indexPanel() }
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                ) {
+                    Column(Modifier.padding(20.dp)) { indexPanel() }
+                }
             }
         } else {
             AlertDialog(
