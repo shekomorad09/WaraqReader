@@ -52,10 +52,22 @@ object OfficeXmlParsers {
     }
 
     fun newParser(xml: ByteArray): XmlPullParser {
+        // Tolerate a BOM / leading whitespace before <?xml …?> — some
+        // generators emit it and XmlPullParser rejects the PI otherwise.
+        var start = 0
+        while (start < xml.size &&
+            (xml[start] == ' '.code.toByte() || xml[start] == '\t'.code.toByte() ||
+                xml[start] == '\r'.code.toByte() || xml[start] == '\n'.code.toByte() ||
+                xml[start] == 0xEF.toByte() || xml[start] == 0xBB.toByte() ||
+                xml[start] == 0xBF.toByte())
+        ) {
+            start++
+        }
+        val clean = if (start == 0) xml else xml.copyOfRange(start, xml.size)
         val factory = XmlPullParserFactory.newInstance()
         factory.isNamespaceAware = true
         val parser = factory.newPullParser()
-        parser.setInput(ByteArrayInputStream(xml), null)
+        parser.setInput(ByteArrayInputStream(clean), null)
         return parser
     }
 
